@@ -639,10 +639,15 @@ i8250enable(Uart* uart, int ie)
 			print("uarti8250: irq-driven on %s irq %d\n",
 				uart->name, ctlr->irq);
 		} else if(uart->console){
-			/* No IRQ from the DTB — fall back to 100-tick clock callback polling */
+			/*
+			 * no irq from the DTB, or *uartpoll: poll every tick,
+			 * the FIFO holding input between polls
+			 */
+			if(!ctlr->ispxa)
+				csr8o(ctlr, Fcr, FIFOena);
 			ctlr->poll = 1;
 			pollctlr = ctlr;
-			addclock0link(i8250poll, 100);
+			addclock0link(i8250poll, 1000/HZ);
 			ctlr->iena = 1;
 			print("uarti8250: input polling enabled on %s\n", uart->name);
 		}
