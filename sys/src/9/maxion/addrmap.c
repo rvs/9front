@@ -156,6 +156,7 @@ kmapram(void)
 			mapleaf(n->base, 0, attr);
 	}
 	satp = ((uintptr)sv48>>12) | SATPMODE;
+	bootsatp = satp;
 	coherence();
 	wsatp(satp);
 	if(rsatp() != satp)

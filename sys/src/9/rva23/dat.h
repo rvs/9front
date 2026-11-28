@@ -251,6 +251,7 @@ struct
 
 extern uintptr uzero;						/* user space start; set in meminit */
 extern void _start(void);		/* KTZERO */
+extern uintptr bootsatp;		/* kernel satp for secondary harts */
 
 extern register Mach* m;			/* R7 */
 extern register Proc* up;			/* R6 */

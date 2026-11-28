@@ -82,6 +82,7 @@ l1map(uintptr va, uintptr pa, uintptr pe, uintptr attr)
 
 u64int *sv57, *sv48, *sv39, *pGiB;
 u64int mmumode;
+uintptr bootsatp;	/* kernel satp, set by kmapram; cpumain (l.s) loads it */
 
 /*
  * Carve one page-table page out of the front of the first bank with

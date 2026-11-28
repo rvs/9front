@@ -68,7 +68,8 @@ kmapram(void)
 			sv39[i] = PA2PTE(pa) | 0xcf;
 	}
 
-	wsatp(((uintptr)sv39>>12)|(8ULL<<60));
+	bootsatp = ((uintptr)sv39>>12)|(8ULL<<60);
+	wsatp(bootsatp);
 }
 
 void*
