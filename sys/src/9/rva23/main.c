@@ -191,7 +191,15 @@ mpinit(void)
 void
 cpuidprint(void)
 {
-	iprint("cpu%d: 1000MHz QEMU\n", m->machno);
+	char *name;
+
+	name = dtbname();
+	if(name == nil)
+		name = "RISC-V";
+	if(m->cpumhz != 0)
+		iprint("cpu%d: %udMHz %s\n", m->machno, m->cpumhz, name);
+	else
+		iprint("cpu%d: %s\n", m->machno, name);
 }
 
 static void
