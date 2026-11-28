@@ -235,6 +235,17 @@ dtbmodelmatch(char *s)
 	return dtbrootmodel[0] != 0 && strstr(dtbrootmodel, s) != nil;
 }
 
+/* for cpuidprint: the root model, else the first root compatible */
+char*
+dtbname(void)
+{
+	if(dtbrootmodel[0] != 0)
+		return dtbrootmodel;
+	if(dtbrootcompatlen > 0 && dtbrootcompat[0] != 0)
+		return dtbrootcompat;
+	return nil;
+}
+
 Dtbether*
 dtbether(int i)
 {
