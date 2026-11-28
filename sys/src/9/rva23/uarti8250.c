@@ -438,11 +438,29 @@ i8250break(Uart* uart, int ms)
 	csr8w(ctlr, Lcr, 0);
 }
 
+/*
+ * Wait for the transmitter to take another byte, but not forever:
+ * a byte written before it does is lost, and an emulator may hold
+ * it off for as long as its host is not reading.  The bound is in
+ * time, as pc's i8250putc's, so it does not depend on how fast the
+ * register reads are.
+ */
+static void
+thrwait(Ctlr *ctlr)
+{
+	ulong t;
+
+	if(csr8r(ctlr, Lsr) & Thre)
+		return;
+	t = µs();
+	while(!(csr8r(ctlr, Lsr) & Thre) && µs() - t < 128000)
+		;
+}
+
 static void
 i8250kick(Uart* uart)
 {
 	Ctlr *ctlr = uart->regs;
-	int i;
 
 	if(ctlr->io == nil){
 		/* Fall back to SBI legacy putchar for the boot placeholder
@@ -452,8 +470,7 @@ i8250kick(Uart* uart)
 		return;
 	}
 	while(uart->op < uart->oe || uartstageoutput(uart) > 0){
-		for(i = 0; !(csr8r(ctlr, Lsr) & Thre) && i < 1000; i++)
-			;
+		thrwait(ctlr);
 		csr8o(ctlr, Thr, (uchar)*uart->op++);
 	}
 }
@@ -851,14 +868,12 @@ static void
 i8250putc(Uart *uart, int c)
 {
 	Ctlr *ctlr = uart->regs;
-	int i;
 
 	if(ctlr->io == nil){
 		sbiputc((uchar)c);
 		return;
 	}
-	for(i = 0; !(csr8r(ctlr, Lsr) & Thre) && i < 1000; i++)
-		;
+	thrwait(ctlr);
 	csr8o(ctlr, Thr, (uchar)c);
 }
 
