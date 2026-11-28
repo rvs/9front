@@ -51,6 +51,7 @@ GITFLAGS=-Iplan9 '-DCSPRNG_DEVICE="/dev/random"' '-DSHELL_PATH="/bin/ape/sh"'\
 	'-DNO_MEMMEM' \
 	'-Icompat/regex' \
 	'-DDEFAULT_EDITOR="ed"' \
+	'-DDEFAULT_SSH="/bin/git-scm/gitssh"' \
 	'-DDEFAULT_PAGER="cat"'
 CFLAGS=$APEFLAGS $GITFLAGS
 
@@ -68,7 +69,8 @@ SCRIPTS=\
 	git-web--browse \
 	git-sh-setup \
 	git-sh-i18n \
-	git-mergetool--lib
+	git-mergetool--lib \
+	gitssh
 TMPLDIRS=templates templates/hooks templates/info
 TMPLFILES=\
 	templates/description \
@@ -547,8 +549,11 @@ git-sh-i18n--envsubst: sh-i18n--envsubst.$O common-main.$O libgit.a$O
 git-shell: shell.$O common-main.$O libgit.a$O
 	$LD -o $target $prereq -lz
 
+# ar keeps only base names, and many objects share one (help.$O,
+# builtin/help.$O), so updating members in place goes wrong
 libgit.a$O: $OFILES
-	ar vu $target $newprereq
+	rm -f $target
+	ar vu $target $prereq
 
 %.$O: %.c
 	$CC $CFLAGS -c -o $target $stem.c

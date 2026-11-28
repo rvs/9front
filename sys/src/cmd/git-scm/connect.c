@@ -24,6 +24,10 @@
 #include "bundle-uri.h"
 #include "promisor-remote.h"
 
+#ifndef DEFAULT_SSH
+#define DEFAULT_SSH "ssh"
+#endif
+
 static char *server_capabilities_v1;
 static struct strvec server_capabilities_v2 = STRVEC_INIT;
 static const char *next_server_feature_value(const char *feature, size_t *len, size_t *offset);
@@ -1419,7 +1423,7 @@ static void fill_ssh_args(struct child_process *conn, const char *ssh_host,
 
 		ssh = getenv("GIT_SSH");
 		if (!ssh)
-			ssh = "ssh";
+			ssh = DEFAULT_SSH;
 		variant = determine_ssh_variant(ssh, 0);
 	}
 

@@ -101,7 +101,7 @@ m.append('all:V: $PROGS')
 m.append('')
 for p, o in sorted(progs.items()):
 	m.append('%s: %s common-main.$O libgit.a$O\n\t$LD -o $target $prereq -lz\n' % (p, O(o)))
-m.append('libgit.a$O: $OFILES\n\tar vu $target $newprereq\n')
+m.append('# ar keeps only base names, and many objects share one (help.$O,\n# builtin/help.$O), so updating members in place goes wrong\nlibgit.a$O: $OFILES\n\trm -f $target\n\tar vu $target $prereq\n')
 m.append('%.$O: %.c\n\t$CC $CFLAGS -c -o $target $stem.c\n')
 for o, s, f in recs:
 	ex = [x for x in f if x not in common and not drop(x)]
