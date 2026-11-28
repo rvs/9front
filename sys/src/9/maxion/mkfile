@@ -6,7 +6,8 @@ CONFLIST=maxion maxioncpuwait
 # ../rva23's sources with ../rva20's timer, cache and DMA files, and
 # this directory's page table depth (mem.h), address map (addrmap.c),
 # cmpswap without LR (cas.c) and drivers.  maxioncpuwait is maxion with
-# the cpuwait boot file system.
+# the cpuwait boot file system and, as the Maxion has no disk, the CI's
+# well-known nvram (cpuwait.proto).
 loadaddr=0x8600200000
 
 objtype=riscv64

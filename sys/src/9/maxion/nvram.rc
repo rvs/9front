@@ -1,0 +1,8 @@
+#!/bin/rc
+# maxioncpuwait's keys, unless the boot arguments name an nvram:
+# the Maxion has no disk to hold one, so the boot file system
+# carries the CI's well-known nvram (authid glenda, authdom front,
+# password glen||glenda), read by factotum -S before the config
+# method runs.
+if(~ $#nvram 0 && test -r /lib/nvram)
+	nvram=/lib/nvram
