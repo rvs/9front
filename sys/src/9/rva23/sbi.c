@@ -119,11 +119,25 @@ sbiclearipi(void)
 	return sbicall(3, 0, 0, nil, nil);
 }
 
+/*
+ * send_ipi: the IPI extension, or the legacy call if the SBI lacks
+ * it.  The extension takes the mask by value (bit k is hart k, with
+ * hart_mask_base 0); the legacy call makes SBI fetch it from our
+ * memory through our page tables.
+ */
 vlong
 sbisendipi(uvlong *hart)
 {
-	/* this is the legacy call, not the newer sPI extension */
-	return sbicall(4, 0, (uintptr)hart, nil, nil);
+	static int legacy = -1;
+	uvlong xargs[2];
+
+	if(legacy < 0)
+		legacy = sbiprobeext(SBIIPI) == 0;
+	if(legacy)
+		return sbicall(4, 0, (uintptr)hart, nil, nil);
+	xargs[0] = 0;			/* a1: hart_mask_base */
+	xargs[1] = 0;
+	return sbicall(SBIIPI, 0, *hart, nil, xargs);
 }
 
 /*
