@@ -15,12 +15,13 @@ boot:	boot.$O
 #
 # and the cpuwait boot method:
 #	../boot/cpuwait.proto	(if $CONF is NAMEcpuwait)
+#	cpuwait.proto		(if $CONF is NAMEcpuwait, kernel specific)
 #
 BOOTFSPROTOS=\
 	`{for(i in $CONF.bootfs.proto bootfs.proto ../boot/bootfs.proto) test -r $i && echo $i && exit} \
 	`{if(~ devfs.$O $OBJ || ~ devsd.$O $OBJ || ~ devusb.$O $OBJ) echo ../boot/disk.proto} \
 	`{for(j in ../boot/*.proto){~ `{basename $j .proto}^.$O $OBJ && echo $j}} \
-	`{if(~ $CONF *cpuwait) echo ../boot/cpuwait.proto}
+	`{if(~ $CONF *cpuwait) for(i in ../boot/cpuwait.proto cpuwait.proto) test -r $i && echo $i}
 
 $CONF.bootfs.paq bootfs.paq:D:	$BOOTFSPROTOS `{disk/mkfs -aos / $BOOTFSPROTOS >[2]/dev/null}
 	mkdir -p $CONF.bootfs

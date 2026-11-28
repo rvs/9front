@@ -90,6 +90,16 @@ nobootprompt='cpuwait -m 1500 netdev #E/mxp 192.0.2.2 255.255.255.255 192.0.2.1'
 .EE
 .PP
 make the Maxion a diskless cpu server for the host across the link.
+The Maxion has no disk for an nvram, so unless the boot arguments set
+.BR nvram ,
+the cpuwait kernel's factotum reads the one in its boot file system,
+.BR /lib/nvram :
+the CI's well-known keys, authid
+.BR glenda ,
+authdom
+.BR front ,
+password
+.BR glen||glenda .
 .PP
 Reading
 .B mxpctl
