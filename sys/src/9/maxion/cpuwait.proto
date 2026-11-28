@@ -1,0 +1,5 @@
+rc
+	lib
+		nvram.rc 555 sys sys nvram.rc
+lib
+	nvram 444 sys sys cpuwait.nvram

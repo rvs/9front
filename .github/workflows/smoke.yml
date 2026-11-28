@@ -60,11 +60,12 @@ jobs:
           tar -xf "$RUNNER_TEMP/binaries/riscv64.tar.gz" riscv64/9rva20
           .github/ci/qemutest.sh -o "$RUNNER_TEMP/qemutest" riscv64/9rva20 rva20/smoke
 
-      - name: QEMU tests of 9maxion
+      - name: QEMU tests of 9maxion and 9maxioncpuwait
         if: matrix.kernel == '9rva23'
         run: |
-          tar -xf "$RUNNER_TEMP/binaries/riscv64.tar.gz" riscv64/9maxion
+          tar -xf "$RUNNER_TEMP/binaries/riscv64.tar.gz" riscv64/9maxion riscv64/9maxioncpuwait
           .github/ci/qemutest.sh -o "$RUNNER_TEMP/qemutest" riscv64/9maxion maxion/smoke maxion/mxp maxion/card maxion/smp maxion/fpswitch maxion/banks
+          .github/ci/qemutest.sh -o "$RUNNER_TEMP/qemutest" riscv64/9maxioncpuwait maxion/cpuwait
 
       - name: Upload QEMU test logs
         if: failure() && matrix.kernel == '9rva23'
