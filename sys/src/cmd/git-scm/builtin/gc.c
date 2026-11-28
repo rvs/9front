@@ -2814,21 +2814,27 @@ static int systemd_timer_delete_unit_files(void)
 {
 	systemd_timer_delete_stale_timer_templates();
 
-	/* Purposefully not short-circuited to make sure all are called. */
-	return systemd_timer_delete_timer_file(SCHEDULE_HOURLY) |
-	       systemd_timer_delete_timer_file(SCHEDULE_DAILY) |
-	       systemd_timer_delete_timer_file(SCHEDULE_WEEKLY) |
-	       systemd_timer_delete_service_template();
+	int ret = 0;
+
+	/* Call all of them, in order, even if one fails. */
+	ret |= systemd_timer_delete_timer_file(SCHEDULE_HOURLY);
+	ret |= systemd_timer_delete_timer_file(SCHEDULE_DAILY);
+	ret |= systemd_timer_delete_timer_file(SCHEDULE_WEEKLY);
+	ret |= systemd_timer_delete_service_template();
+	return ret;
 }
 
 static int systemd_timer_delete_units(void)
 {
 	int minute = get_random_minute();
-	/* Purposefully not short-circuited to make sure all are called. */
-	return systemd_timer_enable_unit(0, SCHEDULE_HOURLY, minute) |
-	       systemd_timer_enable_unit(0, SCHEDULE_DAILY, minute) |
-	       systemd_timer_enable_unit(0, SCHEDULE_WEEKLY, minute) |
-	       systemd_timer_delete_unit_files();
+	int ret = 0;
+
+	/* Call all of them, in order, even if one fails. */
+	ret |= systemd_timer_enable_unit(0, SCHEDULE_HOURLY, minute);
+	ret |= systemd_timer_enable_unit(0, SCHEDULE_DAILY, minute);
+	ret |= systemd_timer_enable_unit(0, SCHEDULE_WEEKLY, minute);
+	ret |= systemd_timer_delete_unit_files();
+	return ret;
 }
 
 static int systemd_timer_setup_units(void)

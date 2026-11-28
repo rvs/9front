@@ -26,6 +26,11 @@ Output is not paged unless GIT_PAGER or core.pager says so (try p).
 Git uses its default editor, ed, only when TERM is set, so set
 EDITOR, GIT_EDITOR or core.editor for commit messages.
 
+Hooks and other scripts git runs are executed directly, so the
+customary #!/bin/sh first line needs a /bin/sh:
+
+	bind -a /bin/ape /bin
+
 Not available: http and https transports (no curl), threads, gettext,
 iconv, mmap, symbolic links, and the fsmonitor daemon.  The local,
 git:// and ssh transports work, and git daemon serves git://.

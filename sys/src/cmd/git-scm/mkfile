@@ -21,7 +21,6 @@ GITFLAGS=-Iplan9 '-DCSPRNG_DEVICE="/dev/random"' '-DSHELL_PATH="/bin/ape/sh"'\
 	'-DNO_POLL_H' \
 	'-DNO_SYS_POLL_H' \
 	'-DNO_INITGROUPS' \
-	'-DNO_TRUSTABLE_FILEMODE' \
 	'-DNO_IPV6' \
 	'-DNO_UNIX_SOCKETS' \
 	'-DNO_ICONV' \
