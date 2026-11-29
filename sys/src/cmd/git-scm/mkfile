@@ -34,6 +34,7 @@ GITFLAGS=-Iplan9 '-DCSPRNG_DEVICE="/dev/random"' '-DSHELL_PATH="/bin/ape/sh"'\
 	'-DSHA256_BLK' \
 	'-DNO_PTHREADS' \
 	'-DNO_LIBGEN_H' \
+	'-DFREAD_READS_DIRECTORIES' \
 	'-DNO_POLL' \
 	'-Icompat/poll' \
 	'-DNO_STRCASESTR' \
@@ -511,6 +512,7 @@ OFILES=\
 	sha1dc/ubc_check.$O \
 	sha256/block/sha256.$O \
 	compat/basename.$O \
+	compat/fopen.$O \
 	compat/poll/poll.$O \
 	compat/strcasestr.$O \
 	compat/strlcpy.$O \
