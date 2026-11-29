@@ -753,10 +753,11 @@ static void status_submodule(const char *path, const struct object_id *ce_oid,
 {
 	char *displaypath;
 	struct strvec diff_files_args = STRVEC_INIT;
-	struct rev_info rev = REV_INFO_INIT;
+	struct rev_info rev;
 	struct strbuf buf = STRBUF_INIT;
 	const char *git_dir;
 
+	rev_info_init(&rev);
 	if (validate_submodule_path(path) < 0)
 		die(NULL);
 

@@ -193,6 +193,7 @@ struct credential {
 	char *authtype;
 };
 
+/* for static credentials; keep in step with credential_init() */
 #define CREDENTIAL_INIT { \
 	.helpers = STRING_LIST_INIT_DUP, \
 	.password_expiry_utc = TIME_MAX, \

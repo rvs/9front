@@ -125,10 +125,11 @@ static int read_request(FILE *fh, struct credential *c,
 
 static void serve_one_client(FILE *in, FILE *out)
 {
-	struct credential c = CREDENTIAL_INIT;
+	struct credential c;
 	struct strbuf action = STRBUF_INIT;
 	int timeout = -1;
 
+	credential_init(&c);
 	if (read_request(in, &c, &action, &timeout) < 0)
 		/* ignore error */ ;
 	else if (!strcmp(action.buf, "get")) {

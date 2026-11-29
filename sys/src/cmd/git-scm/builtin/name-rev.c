@@ -820,7 +820,7 @@ int cmd_format_rev(int argc,
 	char output_terminator;
 	strbuf_getline_fn getline_fn;
 	struct display_notes_opt format_notes_opt;
-	struct rev_info format_rev = REV_INFO_INIT;
+	struct rev_info format_rev;
 	struct pretty_format format_pp = { 0 };
 	struct string_list notes = STRING_LIST_INIT_NODUP;
 	struct strbuf scratch_buf = STRBUF_INIT;
@@ -842,6 +842,7 @@ int cmd_format_rev(int argc,
 		OPT_END(),
 	};
 
+	rev_info_init(&format_rev);
 	argc = parse_options(argc, argv, prefix, opts, format_rev_usage, 0);
 
 	if (argc > 0) {

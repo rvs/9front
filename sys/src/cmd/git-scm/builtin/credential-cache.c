@@ -132,7 +132,9 @@ static char *get_socket_path(void)
 
 static void announce_capabilities(void)
 {
-	struct credential c = CREDENTIAL_INIT;
+	struct credential c;
+
+	credential_init(&c);
 	c.capa_authtype.request_initial = 1;
 	credential_announce_capabilities(&c, stdout);
 }

@@ -10,9 +10,9 @@ Build and install:
 	cd /sys/src/cmd/git-scm
 	mk install
 
-This needs the C99 additions to cc and the APE fixes of the same
-tree.  Programs and scripts go in /$objtype/bin/git-scm, templates
-in /sys/lib/git-scm/share/git-core/templates, and the system-wide
+This needs the APE fixes of the same tree.  Programs and scripts go
+in /$objtype/bin/git-scm, templates in
+/sys/lib/git-scm/share/git-core/templates, and the system-wide
 configuration is read from /sys/lib/git-scm/etc/gitconfig.
 
 /bin/git is already taken by git(1), the native implementation, so
@@ -59,6 +59,10 @@ proper:
 	  that git runs gitssh
 	- clone copies objects instead of hard linking them
 	- range-diff sizes its memory limit by size_t, which is 32 bits
+	- initializers in forms the compiler takes: no designated
+	  bitfields after the first of a group, nested members in
+	  braces, compound literals as complete positional lists;
+	  rev_info_init() replaces REV_INFO_INIT
 
 This directory is generated, mkfile included, from a Git tree that
 carries these changes, by plan9/vendor.sh run on a Unix host with

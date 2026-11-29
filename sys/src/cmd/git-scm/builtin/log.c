@@ -1370,8 +1370,9 @@ static void generate_commit_list_cover(FILE *cover_file, const char *format,
 {
 	struct strbuf commit_line = STRBUF_INIT;
 	struct pretty_print_context ctx = {0};
-	struct rev_info rev = REV_INFO_INIT;
+	struct rev_info rev;
 
+	rev_info_init(&rev);
 	rev.total = n;
 	ctx.rev = &rev;
 	for (int i = 1; i <= n; i++) {

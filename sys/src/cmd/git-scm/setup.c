@@ -2771,12 +2771,12 @@ static void repository_format_configure(struct repository_format *repo_fmt,
 	};
 	struct config_options opts = {
 		.respect_includes = 1,
-		.ignore_repo = 1,
-		.ignore_worktree = 1,
 	};
 	const char *ref_backend_uri;
 	const char *env;
 
+	opts.ignore_repo = 1;
+	opts.ignore_worktree = 1;
 	config_with_options(read_default_format_config, &cfg, NULL, NULL, &opts);
 
 	/*

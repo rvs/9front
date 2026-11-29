@@ -1147,12 +1147,13 @@ static int try_auth_method(struct imap_server_conf *srvc,
 
 static struct imap_store *imap_open_store(struct imap_server_conf *srvc, const char *folder)
 {
-	struct credential cred = CREDENTIAL_INIT;
+	struct credential cred;
 	struct imap_store *ctx;
 	struct imap *imap;
 	char *arg, *rsp;
 	int s = -1, preauth;
 
+	credential_init(&cred);
 	CALLOC_ARRAY(ctx, 1);
 
 	ctx->cfg = srvc;
@@ -1713,8 +1714,9 @@ static int curl_append_msgs_to_imap(struct imap_server_conf *server,
 	struct buffer msgbuf = { STRBUF_INIT, 0 };
 	CURL *curl;
 	CURLcode res = CURLE_OK;
-	struct credential cred = CREDENTIAL_INIT;
+	struct credential cred;
 
+	credential_init(&cred);
 	curl = setup_curl(server, &cred);
 
 	curl_easy_setopt(curl, CURLOPT_READFUNCTION, fread_buffer);
@@ -1779,8 +1781,9 @@ static int curl_list_imap_folders(struct imap_server_conf *server)
 {
 	CURL *curl;
 	CURLcode res = CURLE_OK;
-	struct credential cred = CREDENTIAL_INIT;
+	struct credential cred;
 
+	credential_init(&cred);
 	fprintf(stderr, "Fetching the list of available folders...\n");
 	curl = setup_curl(server, &cred);
 	res = curl_easy_perform(curl);
