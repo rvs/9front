@@ -672,10 +672,11 @@ xuexpr:
 		$$->type = lastdcl;
 		$$->xcast = 1;
 	}
-|	'(' tlist abdecor ')' '{' ilist '}'
+|	'(' tlist abdecor ')' '{' ilist '}'	/* extension */
 	{
+		$$ = new(OSTRUCT, $6, Z);
 		dodecl(NODECL, CXXX, $2, $3);
-		$$ = complit(lastdcl, $6);
+		$$->type = lastdcl;
 	}
 
 uexpr:
