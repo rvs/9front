@@ -22,8 +22,18 @@
  * 1	hart_stop(void);
  * 2	hart_status(ulong hartid);
  *
+ * v0.2 extension 0x735049 (sPI)
+ * func 0 send_ipi(ulong hart_mask, ulong hart_mask_base);
+ *
+ * v0.2 extension 0x52464e43 (RFNC)
+ * func 1 remote_sfence_vma(ulong hart_mask, ulong hart_mask_base,
+ *	ulong start, ulong size);
+ *
  * extensions present in OpenSBI v0.6 (allegedly SBI v0.2):
  * 0-8, 0x10, 0x735049 (sPI), 0x52464e43 (RFNC)
+ *
+ * sPI and RFNC take hart masks by value, so the SBI need not read
+ * supervisor memory; the legacy calls are only a fallback.
  */
 #include "u.h"
 #include "../port/lib.h"
@@ -119,25 +129,46 @@ sbiclearipi(void)
 	return sbicall(3, 0, 0, nil, nil);
 }
 
+/*
+ * interrupt the harts in mask (bit k == hart k)
+ */
 vlong
-sbisendipi(uvlong *hart)
+sbisendipi(uvlong mask)
 {
-	/* this is the legacy call, not the newer sPI extension */
-	return sbicall(4, 0, (uintptr)hart, nil, nil);
+	static int legacy = -1;
+	uvlong xargs[3];
+
+	if(legacy < 0)
+		legacy = sbiprobeext(SBISPI) == 0;
+	if(legacy)
+		return sbicall(4, 0, (uintptr)&mask, nil, nil);
+	xargs[0] = 0;			/* a1: hart_mask_base */
+	xargs[1] = 0;
+	xargs[2] = 0;
+	return sbicall(SBISPI, 0, mask, nil, xargs);
 }
 
 /*
- * legacy remote_sfence_vma: flush [start, start+size) from the TLBs of the
- * harts selected in the bit-vector at *hartmask (bit k == hart k).
+ * flush [start, start+size) from the TLBs of the harts in mask
  */
 vlong
-sbiremotesfencevma(uvlong *hartmask, uvlong start, uvlong size)
+sbiremotesfencevma(uvlong mask, uvlong start, uvlong size)
 {
-	uvlong xargs[2];
+	static int legacy = -1;
+	uvlong xargs[3];
 
-	xargs[0] = start;		/* a1 */
-	xargs[1] = size;		/* a2 */
-	return sbicall(6, 0, (uintptr)hartmask, nil, xargs);
+	if(legacy < 0)
+		legacy = sbiprobeext(SBIRFNC) == 0;
+	if(legacy){
+		xargs[0] = start;	/* a1 */
+		xargs[1] = size;	/* a2 */
+		xargs[2] = 0;
+		return sbicall(6, 0, (uintptr)&mask, nil, xargs);
+	}
+	xargs[0] = 0;			/* a1: hart_mask_base */
+	xargs[1] = start;		/* a2 */
+	xargs[2] = size;		/* a3 */
+	return sbicall(SBIRFNC, 1, mask, nil, xargs);
 }
 
 /*
@@ -175,10 +206,11 @@ sbishutdown(void)			/* shutdown all cpus; no return */
 vlong
 sbihartstart(uvlong hartid, uvlong physstart, uvlong private)
 {
-	uvlong xargs[2];
+	uvlong xargs[3];
 
 	xargs[0] = physstart;		/* for r11 */
 	xargs[1] = private;		/* for r12 */
+	xargs[2] = 0;			/* for r13 */
 	return sbicall(HSM, 0, hartid, nil, xargs);
 }
 
@@ -208,19 +240,21 @@ sbihartstatus(uvlong hartid)
 vlong
 sbihartsuspend(void)
 {
-	uvlong xargs[2];
+	uvlong xargs[3];
 
 	xargs[0] = 0;			/* for r11 */
 	xargs[1] = 0;			/* for r12 */
+	xargs[2] = 0;			/* for r13 */
 	return sbicall(HSM, HSMSUSP, 0, nil, xargs);
 }
 
 void
 sbireset(ulong type, ulong reason)
 {
-	uvlong xargs[2];
+	uvlong xargs[3];
 
 	xargs[0] = reason;		/* for r11 */
 	xargs[1] = 0;			/* for r12 */
+	xargs[2] = 0;			/* for r13 */
 	sbicall(SRST, 0, type, nil, xargs);
 }

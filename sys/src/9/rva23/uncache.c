@@ -27,7 +27,7 @@ uncacheshootdown(uintptr va, usize size)
 		return;
 	mask = ((1ULL << sys->nonline) - 1) & ~(1ULL << m->machno);
 	if(mask)
-		sbiremotesfencevma(&mask, va, size);
+		sbiremotesfencevma(mask, va, size);
 }
 
 /*

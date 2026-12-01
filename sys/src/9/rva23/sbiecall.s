@@ -32,7 +32,7 @@
 #include "riscv64l.h"
 
 /* supervisor mode */
-TEXT sbiecall(SB), 0, $-4	/* sbiecall(ext, func, arg1, retp, xargs[2]) */
+TEXT sbiecall(SB), 0, $-4	/* sbiecall(ext, func, arg1, retp, xargs[3]) */
 	MOV	$recktrap(SB), R24	/* catch super traps during sbi call */
 	MOV	R24, CSR(STVEC)
 
@@ -40,16 +40,18 @@ TEXT sbiecall(SB), 0, $-4	/* sbiecall(ext, func, arg1, retp, xargs[2]) */
 	MOV	R6, R25
 	MOV	R7, R26
 	MOV	retp+(3*XLEN)(FP), R23
-	MOV	xargs+(4*XLEN)(FP), R22	/* extra args: r11, r12 values */
+	MOV	xargs+(4*XLEN)(FP), R22	/* extra args: r11, r12, r13 values */
 
 	MOV	R(ARG), R17		/* pass ecall args: R(ARG) is ext */
 	MOV	func+XLEN(FP), R16
 	MOV	arg1+(2*XLEN)(FP), R10	/* a0 */
 	MOV	R0, R11			/* a1 */
 	MOV	R0, R12			/* a2 */
+	MOV	R0, R13			/* a3 */
 	BEQ	R22, noxargs
 	MOV	(R22), R11
 	MOV	XLEN(R22), R12
+	MOV	(2*XLEN)(R22), R13
 noxargs:
 
 	MOV	R2, R27

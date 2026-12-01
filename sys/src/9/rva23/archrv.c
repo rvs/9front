@@ -637,7 +637,7 @@ ipitohart(int hart)
 		return 0;
 	} else {			/* do it the slow and stupid way */
 		hartbm = 1ull << hart;
-		return sbisendipi(&hartbm) == 0? 0: -1;
+		return sbisendipi(hartbm) == 0? 0: -1;
 	}
 }
 
@@ -793,7 +793,7 @@ idlewake(void)
 			break;
 	}
 	if (hartbm)				/* only set if using sbi */
-		sbisendipi(&hartbm);		/* wake them all at once */
+		sbisendipi(hartbm);		/* wake them all at once */
 	waking = 0;
 }
 
