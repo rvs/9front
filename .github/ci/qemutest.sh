@@ -1,7 +1,8 @@
 #!/bin/sh
-# qemutest.sh [-o dir] KERNEL [test ...]
+# qemutest.sh [-o dir] [-b bios] KERNEL [test ...]
 # Boots a riscv64 kernel under qemu once per test in qemutest/*.t
-# (or the named ones) and drives its console with expect.
+# (or the named ones) and drives its console with expect.  The
+# firmware is qemu's own OpenSBI or bios, such as 9sbivirt.
 #
 # A test is a sh fragment that may set
 #	MACHINE	qemu -M value (default virt)
@@ -14,14 +15,16 @@
 # Logs go to dir (default qemutest.out), one NAME.log per test.
 
 out=qemutest.out
-while getopts o: c; do
+bios=default
+while getopts b:o: c; do
 	case $c in
+	b) bios=$(realpath "$OPTARG") ;;
 	o) out=$OPTARG ;;
-	*) echo usage: $0 '[-o dir] KERNEL [test ...]' >&2; exit 2 ;;
+	*) echo usage: $0 '[-o dir] [-b bios] KERNEL [test ...]' >&2; exit 2 ;;
 	esac
 done
 shift $((OPTIND-1))
-test $# -ge 1 || { echo usage: $0 '[-o dir] KERNEL [test ...]' >&2; exit 2; }
+test $# -ge 1 || { echo usage: $0 '[-o dir] [-b bios] KERNEL [test ...]' >&2; exit 2; }
 kernel=$(realpath "$1"); shift
 ci=$(dirname "$(realpath "$0")")
 mkdir -p "$out"; out=$(realpath "$out")
@@ -42,7 +45,7 @@ for t in "$@"; do
 			dtc -q -I dts -O dtb -o "$out/$t.dtb" "$out/$t.dts" || exit 1
 			dtb="-dtb $out/$t.dtb"
 		fi
-		export QEMU="$q -bios default -nodefaults -nographic -monitor none -serial stdio $dtb $QEMUARGS -kernel $kernel"
+		export QEMU="$q -bios $bios -nodefaults -nographic -monitor none -serial stdio $dtb $QEMUARGS -kernel $kernel"
 		export APPEND
 		{ cat "$ci/qemutest.exp"; script; echo pass; } >"$out/$t.exp"
 		expect -f "$out/$t.exp" >"$out/$t.log" 2>&1 </dev/null

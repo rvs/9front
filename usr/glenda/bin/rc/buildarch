@@ -56,3 +56,10 @@ for(d in $platforms){
 		kernel -c $c || fatal kernel $c
 	}
 }
+# riscv64's machine-mode monitor, 9sbi(8), which the qemu tests
+# boot the kernels with in place of OpenSBI; a switch, as above
+switch($o){
+case riscv64
+	echo '# monitor 9sbi'
+	@{cd /sys/src/9/rva20/sbi && mk install && mk clean} || fatal monitor
+}
