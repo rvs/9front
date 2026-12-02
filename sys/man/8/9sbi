@@ -1,0 +1,80 @@
+.TH 9SBI 8
+.SH NAME
+9sbivirt \- machine-mode monitor for RISC-V Plan 9 kernels
+.SH SYNOPSIS
+.B qemu-system-riscv64
+.B -M virt
+.B -bios
+.I 9sbivirt
+.B -kernel
+.I 9rva23
+\&...
+.SH DESCRIPTION
+.I 9sbi
+stands in for OpenSBI under the RISC-V kernels, such as
+.IR 9rva23 ,
+which run in supervisor mode.
+It serves only the SBI calls those kernels make and is resident in the
+first 64KiB of memory, which supervisor mode cannot touch;
+there is one program per board,
+.BI 9sbi board\f1.
+.PP
+Every hart enters
+.I 9sbi
+in machine mode.
+The boot hart enters, in supervisor mode with paging off,
+the kernel 2MiB above the start of
+.IR 9sbi ,
+where QEMU loads its
+.B -kernel
+and where the kernels expect to be
+(it must carry the
+.B RSC\e5
+image header of the kernels),
+passing its hart id and the device tree it was given.
+The other harts wait in
+.I 9sbi
+until the kernel starts them through the HSM extension,
+and return there when they stop, ready for the next kernel.
+.PP
+The SBI calls served are the legacy
+.BR set_timer ,
+.BR console_putchar ,
+.BR console_getchar ,
+.B clear_ipi
+and
+.BR shutdown ;
+.B BASE
+(spec version 0.3, implementation id 57);
+.BR TIME ;
+.B sPI
+and
+.BR RFNC ,
+whose hart masks come by value, so that
+.I 9sbi
+never reads supervisor memory;
+.B HSM
+start, stop and status;
+and
+.BR SRST .
+A remote fence is always a full
+.B sfence.vma
+and
+.BR fence.i .
+.PP
+.I 9sbi
+delegates the supervisor interrupts and all exceptions but environment
+calls from supervisor mode to the kernel, opens the counters, and
+enables the Sstc, Svpbmt and cache-block extensions in
+.B menvcfg
+where the harts have them.
+Without Sstc, it drives the supervisor timer from the machine timer.
+.SH SOURCE
+.B /sys/src/9/rva20/sbi
+.SH SEE ALSO
+.IR booting (8)
+.SH BUGS
+The virt board knows only the PLIC; an APLIC in MSI mode needs its
+root domain delegated, which
+.I 9sbi
+does not do.

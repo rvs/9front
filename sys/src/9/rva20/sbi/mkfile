@@ -1,0 +1,28 @@
+objtype=riscv64
+</$objtype/mkfile
+
+BOARDS=virt
+TARG=${BOARDS:%=9sbi%}
+OBJ=l.$O sbi.$O cons.$O
+HFILES=mem.h dat.h fns.h
+
+all:V:	$TARG
+
+9sbi%:	$OBJ %.$O
+	$LD -l -s -H6 -R8 -T0x80000000 -o $target $OBJ $stem.$O
+	ls -l $target
+
+%.$O:	%.c $HFILES
+	$CC $CFLAGS $stem.c
+
+sbi.$O:	../../rva23/riscv64.h
+
+l.$O:	l.s mem.h ../../rva23/riscv64l.h
+	$AS l.s
+
+install:V:	$TARG
+	for(i in $TARG)
+		cp $i /$objtype/$i
+
+clean:V:
+	rm -f *.[$OS] 9sbi*
