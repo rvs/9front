@@ -2234,8 +2234,9 @@ dpuk3mode(uvlong addr, ulong stride)
  */
 
 /*
- * Spacemit K3 framebuffer physical memory: reserve a physically
- * contiguous chunk from the kernel's own xalloc pool for the DPU1
+ * Spacemit K3 framebuffer physical memory: a physically contiguous
+ * chunk of the uncached memory ucinit() sets aside at boot (the soc
+ * module's ucsize) from the kernel's own xalloc pool, for the DPU1
  * RDMA source buffer, instead of depending on any external kexec-time
  * maxmem coordination.
  *
@@ -2249,17 +2250,19 @@ dpuk3mode(uvlong addr, ulong stride)
  * no board-specific constant and no kexec-launcher cooperation.
  *
  * IMPORTANT: xspanalloc() does NOT return nil on failure -- it panics
- * the kernel directly (xalloc.c: "if(a==0) panic(...)"). So
- * dpuk3fbaddr() cannot fail gracefully; if the reservation can't be
- * satisfied, boot stops here with a panic, not a nil return.
+ * the kernel directly (xalloc.c: "if(a==0) panic(...)"). So neither
+ * ucinit() nor dpuk3fbaddr()'s cached fallback can fail gracefully;
+ * if the reservation can't be satisfied, boot stops with a panic, not
+ * a nil return.
  *
  * There is deliberately no separate mapping step for the framebuffer
  * itself: vmap() is only for physical ranges outside the kernel's
  * normal linear RAM mapping (device/MMIO registers). Memory from
- * xspanalloc() is ordinary kernel RAM, already KADDR-mapped the
- * moment it's allocated -- the pointer xspanalloc() returns is kept
- * (fbkaddr) alongside its PADDR() (fbaddr, for the DPU's base_addr
- * register), since writing pixel data needs the kernel-virtual side.
+ * ucallocalign() or xspanalloc() is ordinary kernel RAM, already
+ * KADDR-mapped the moment it's allocated -- the pointer returned is
+ * kept (fbkaddr) alongside its PADDR() (fbaddr, for the DPU's
+ * base_addr register), since writing pixel data needs the
+ * kernel-virtual side.
  */
 
 static uvlong fbaddr;
@@ -2279,19 +2282,18 @@ dpuk3fbaddr(int w, int h, int stride)
 	if(fbaddr != 0)
 		return fbaddr;
 
-	/* panics on failure -- see STATUS note above, not a nil return */
-	v = xspanalloc(FbReserve, BY2PG, 0);
-
-	/* Mark this range non-cacheable in place via mmuuncache() (uncache.c).
-	 * The display DMAs from here and this SoC is not coherent: without
-	 * this, every CPU write would need an explicit cachedwbinvse()
-	 * before the DPU can see it -- too costly once devdraw/screeninit()
-	 * are driving this buffer continuously. xspanalloc() above already
-	 * aligns to BY2PG and FbReserve is BY2PG-aligned by construction,
-	 * meeting mmuuncache()'s alignment requirement. */
-	if(mmuuncache(v, FbReserve) == nil)
-		print("dpuk3fb: mmuuncache failed, framebuffer stays cached "
+	/* Non-cacheable memory set aside at boot (uncache.c). The
+	 * display DMAs from here and this SoC is not coherent: without
+	 * it, every CPU write would need an explicit cachedwbinvse()
+	 * before the DPU can see it -- too costly once
+	 * devdraw/screeninit() are driving this buffer continuously. */
+	v = ucallocalign(FbReserve, BY2PG, 0);
+	if(v == nil){
+		print("dpuk3fb: no uncached memory, framebuffer stays cached "
 			"(writes need an explicit cache flush)\n");
+		/* panics on failure -- see STATUS note above, not a nil return */
+		v = xspanalloc(FbReserve, BY2PG, 0);
+	}
 
 	fbkaddr = v;
 	fbaddr = PADDR(v);

@@ -80,4 +80,7 @@ Socmod sockcom260 = {
 	"k3-com260-ifx",
 	"spacemit,k3-com260-ifx",
 	com260init,
+	nil,
+	nil,
+	FbReserve,
 };

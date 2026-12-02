@@ -275,11 +275,21 @@ archctlread(Chan*, void *a, long n, vlong off)
 	return readstr(off, a, n, buf);
 }
 
-static void
-archinit(void)
+Socmod*
+socfind(void)
 {
 	Socmod **p;
 
+	for(p = knownsoc; *p != nil; p++)
+		if(dtbsocmatch((*p)->compat)
+		&& ((*p)->model == nil || dtbmodelmatch((*p)->model)))
+			return *p;
+	return nil;
+}
+
+static void
+archinit(void)
+{
 	snprint(vendor, sizeof(vendor), "0x%016ullx", sbigetmvendorid());
 	snprint(arch, sizeof(arch), "0x%016ullx", sbigetmarchid());
 	snprint(impid, sizeof(impid), "0x%016ullx", sbigetmimpid());
@@ -293,12 +303,7 @@ archinit(void)
 	addarchfile("dtb", 0444, dtbread, nil);
 	sbiinit();
 
-	for(p = knownsoc; *p != nil; p++)
-		if(dtbsocmatch((*p)->compat)
-		&& ((*p)->model == nil || dtbmodelmatch((*p)->model))){
-			socmod = *p;
-			break;
-		}
+	socmod = socfind();
 	if(socmod != nil){
 		print("soc: %s\n", socmod->id);
 		if(socmod->init != nil)

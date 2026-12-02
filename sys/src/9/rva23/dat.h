@@ -463,7 +463,7 @@ int	hartcnt;
 uintptr	memtotal;	/* sum of all banks */
 /*
  * SoC support module, listed in the conf as misc soc*;
- * archinit picks the first whose compat prefixes a DT root compatible
+ * socfind picks the first whose compat prefixes a DT root compatible
  * and, if model is set, whose root model contains it.
  */
 struct Socmod {
@@ -472,6 +472,7 @@ struct Socmod {
 	void	(*init)(void);		/* from archinit */
 	void	(*reset)(void);		/* return to fall back on SBI */
 	void	(*poweroff)(void);
+	usize	ucsize;		/* uncached memory to set aside (ucinit) */
 	char	*model;		/* boards that share a compatible */
 };
 

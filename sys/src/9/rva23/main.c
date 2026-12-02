@@ -295,6 +295,7 @@ main(u64int hartid, uintptr dtb)
 	timersinit();
 	xsummary();
 	l2init();		/* detect Zicbom / configure l2 cache before any dma-capable device (xhci, etc.) resets */
+	ucinit();		/* uncached memory, while no other hart runs */
 	pageinit();
 	procinit0();
 	links();

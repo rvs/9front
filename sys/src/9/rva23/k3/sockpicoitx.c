@@ -87,4 +87,7 @@ Socmod sockpicoitx = {
 	"k3-pico-itx",
 	"spacemit,k3-pico-itx",
 	picoitxinit,
+	nil,
+	nil,
+	FbReserve,
 };

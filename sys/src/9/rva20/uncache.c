@@ -8,6 +8,28 @@
 #include "dat.h"
 #include "fns.h"
 
+void
+ucinit(void)
+{
+}
+
+void*
+ucallocalign(usize, int, usize)
+{
+	return nil;
+}
+
+void*
+ucalloc(usize)
+{
+	return nil;
+}
+
+void
+ucfree(void*)
+{
+}
+
 void*
 mmuuncache(void*, usize)
 {

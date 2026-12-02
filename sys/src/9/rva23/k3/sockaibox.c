@@ -118,5 +118,6 @@ Socmod sockaibox = {
 	aiboxinit,
 	aiboxreset,
 	aiboxpoweroff,
+	FbReserve,
 	"AIBOX",
 };

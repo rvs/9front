@@ -82,11 +82,13 @@ extern void* vmap(uvlong, vlong);
 extern void vunmap(void*, vlong);
 extern void mmu1init(void);
 extern void* mmuuncache(void*, usize);
+extern void ucinit(void);
 extern void putasid(Proc*);
 
 extern void* ucalloc(usize);
 extern void* ucallocalign(usize size, int align, usize span);
 extern void ucfree(void*);
+extern Socmod* socfind(void);
 
 /* mem */
 extern void mmuidmap(uintptr*);

@@ -1,7 +1,8 @@
 /*
- * Uncached DMA memory: ucalloc()'s pages made non-cacheable in place
- * with Svpbmt.  A kernel directory for harts without Svpbmt supplies
- * its own uncache.c.
+ * Uncached DMA memory: RAM set aside at boot and made non-cacheable
+ * in place with Svpbmt while only this hart runs, so that no other
+ * hart's TLB can hold the old entries.  A kernel directory for harts
+ * without Svpbmt supplies its own uncache.c.
  */
 #include "u.h"
 #include "../port/lib.h"
@@ -9,78 +10,136 @@
 #include "dat.h"
 #include "fns.h"
 
+enum {
+	Ucsize	= MiB,		/* for ucalloc, besides the soc's ucsize */
+};
+
 extern u64int *sv39;
 
-/*
- * Flush a kernel VA range from every hart's TLB.  kmapram() maps DRAM through
- * shared L2 tables, so a page-table edit is already visible to all harts; only
- * stale TLB entries need clearing.  Online harts are 0..nonline-1 with
- * machno == hartid (see archrv.c).
- */
-static void
-uncacheshootdown(uintptr va, usize size)
-{
-	uvlong mask;
+static struct {
+	Lock;
+	uintptr	next;
+	uintptr	top;
+} ucram;
 
-	flushalltlb();				/* this hart */
-	if(nosbi || sys->nonline <= 1)
-		return;
-	mask = ((1ULL << sys->nonline) - 1) & ~(1ULL << m->machno);
-	if(mask)
-		sbiremotesfencevma(&mask, va, size);
+static uintptr fbbase, fblimit;	/* the firmware's framebuffer, if uncached */
+
+/*
+ * Make [va, va+size) non-cacheable in kmapram's RAM tables, splitting
+ * 2MiB leaves into 4KiB ones; 0 if the range isn't mapped by them.
+ */
+static int
+kmapnc(uintptr va, usize size)
+{
+	uintptr a, e, pa;
+	u64int *pte, *l3;
+	int j;
+
+	if(va >= UZERO || size > UZERO - va)
+		return 0;
+	e = va + size;
+	for(a = va & ~(PGLSZ(2)-1); a < e; a += PGLSZ(2))
+		if((sv39[PTLX(a, 2)] & (PTEVALID|PTEREAD|PTEWRITE|PTEEXEC)) != PTEVALID)
+			return 0;
+
+	/* write back and drop what the cacheable mapping holds */
+	coherence();
+	for(a = va & ~(Cachelinesz-1); a < e; a += Cachelinesz)
+		cboflush((void*)a);
+	coherence();
+
+	for(a = va & ~(BY2PG-1); a < e; a += BY2PG){
+		pte = &((u64int*)PTE2PA(sv39[PTLX(a, 2)]))[PTLX(a, 1)];
+		if(*pte & (PTEREAD|PTEWRITE|PTEEXEC)){
+			l3 = mallocalign(BY2PG, BY2PG, 0, 0);
+			if(l3 == nil)
+				panic("kmapnc: no memory");
+			pa = PTE2PA(*pte);
+			for(j = 0; j < 512; j++)
+				l3[j] = PA2PTE(pa + j*BY2PG) | (*pte & 0x3FF);
+			coherence();
+			*pte = PA2PTE((uintptr)l3) | PTEVALID;
+		}
+		pte = &((u64int*)PTE2PA(*pte))[PTLX(a, 0)];
+		*pte = (*pte & ~PTEPBMT) | PTEUNCACHED;
+	}
+	coherence();
+	flushalltlb();
+	return 1;
 }
 
 /*
- * Make an identity-mapped kernel range non-cacheable (Svpbmt NC) so it can
- * hold DMA buffers on this non-coherent SoC.  v must be page aligned and lie
- * in DRAM, which kmapram() mapped with 2MiB leaves under a shared L2 table.
- * We split the covering 2MiB leaves down to 4KiB and set PTEUNCACHED on the
- * pages of [v, v+size); the shared tables mean all harts see the new PTEs, so
- * only a TLB shootdown is needed.  Helper for ucalloc(); returns v, or nil if
- * v isn't in such a range.
+ * Before the other harts start: set aside Ucsize, and as much more
+ * as the soc module asks for, for ucalloc, and make that and the
+ * firmware's framebuffer non-cacheable.
+ */
+void
+ucinit(void)
+{
+	Socmod *s;
+	usize size;
+	uvlong fb, fbsize;
+
+	size = Ucsize;
+	s = socfind();
+	if(s != nil)
+		size += s->ucsize;
+	ucram.next = (uintptr)xspanalloc(size, BY2PG, 0);
+	ucram.top = ucram.next + size;
+	if(!kmapnc(ucram.next, size))
+		panic("ucinit: %#p not in RAM", ucram.next);
+	if(dtbframebuffer(&fb, &fbsize) == 0 && kmapnc(fb, fbsize)){
+		fbbase = fb;
+		fblimit = fb + fbsize;
+	}
+}
+
+/*
+ * Zeroed memory from what ucinit set aside, never to be freed;
+ * align is a power of 2, and the block crosses no multiple of span.
+ */
+void*
+ucallocalign(usize size, int align, usize span)
+{
+	uintptr a;
+
+	ilock(&ucram);
+	a = ROUND(ucram.next, align);
+	if(span != 0 && a/span != (a+size-1)/span)
+		a = ROUND(a, span);
+	if(a > ucram.top || size > ucram.top - a){
+		iunlock(&ucram);
+		return nil;
+	}
+	ucram.next = a + size;
+	iunlock(&ucram);
+	return (void*)a;
+}
+
+void*
+ucalloc(usize size)
+{
+	return ucallocalign(size, 32, 0);
+}
+
+void
+ucfree(void*)
+{
+}
+
+/*
+ * v, if [v, v+size) lies in the firmware's framebuffer, made
+ * non-cacheable by ucinit.  Changing the mapping of anything else now
+ * would need a TLB shootdown; ucalloc has the only other uncached
+ * memory.
  */
 void*
 mmuuncache(void *v, usize size)
 {
-	uintptr va, e, pa;
-	u64int *l2, *l3, l2e;
-	int j, l1x, l2x;
+	uintptr a;
 
-	va = (uintptr)v;
-	e = va + size;
-	if((va & (BY2PG-1)) != 0 || size == 0)
-		return nil;
-	for(; va < e; va += BY2PG){
-		l1x = PTLX(va, 2);
-		if((sv39[l1x] & PTEVALID) == 0 ||
-		   (sv39[l1x] & (PTEREAD|PTEWRITE|PTEEXEC)) != 0)
-			return nil;		/* not a shared L2, i.e. not DRAM */
-		l2 = (u64int*)PTE2PA(sv39[l1x]);
-		l2x = PTLX(va, 1);
-		l2e = l2[l2x];
-		if((l2e & (PTEREAD|PTEWRITE|PTEEXEC)) != 0){
-			/* 2MiB leaf: split into a shared L3 table of 4KiB leaves */
-			pa = PTE2PA(l2e);
-			l3 = mallocalign(BY2PG, BY2PG, 0, 0);
-			if(l3 == nil)
-				return nil;
-			for(j = 0; j < 512; j++)
-				l3[j] = PA2PTE(pa + j*BY2PG) | (l2e & 0x3FF);
-			coherence();
-			l2[l2x] = PA2PTE((uintptr)l3) | PTEVALID;
-		} else
-			l3 = (u64int*)PTE2PA(l2e);
-		l3[PTLX(va, 0)] = (l3[PTLX(va, 0)] & ~PTEPBMT) | PTEUNCACHED;
-	}
-	coherence();
-	/*
-	 * The range was cacheable until now, so this hart (the only one to
-	 * have touched freshly allocated memory) may hold dirty lines that
-	 * would later evict and clobber DMA data.  Write them back and drop
-	 * them before the mapping goes live as non-cacheable.
-	 */
-	for(va = (uintptr)v & ~(Cachelinesz-1); va < e; va += Cachelinesz)
-		cboflush((void*)va);
-	uncacheshootdown((uintptr)v, size);
-	return v;
+	a = (uintptr)v;
+	if(a >= fbbase && a < fblimit && size <= fblimit - a)
+		return v;
+	return nil;
 }
