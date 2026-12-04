@@ -530,6 +530,35 @@ findorallocuart(char *path)
 	return u;
 }
 
+/* /chosen's properties, for dtbchosen: key and value in the blob */
+typedef struct Dtbprop Dtbprop;
+struct Dtbprop {
+	char	*key;
+	uchar	*val;
+	int	len;
+};
+static Dtbprop dtbchosenprops[32];
+static int ndtbchosen;
+
+/*
+ * The value of /chosen's property key, and its length in *lenp, or
+ * nil: for bindings a driver reads itself.  The value is in the blob,
+ * so it lasts as long as the blob stays mapped.
+ */
+uchar*
+dtbchosen(char *key, int *lenp)
+{
+	Dtbprop *p;
+
+	for(p = dtbchosenprops; p < dtbchosenprops+ndtbchosen; p++)
+		if(strcmp(p->key, key) == 0){
+			if(lenp != nil)
+				*lenp = p->len;
+			return p->val;
+		}
+	return nil;
+}
+
 /* does the NUL-separated list have an entry starting with s? */
 int
 dtblisthas(char *list, int len, char *s)
@@ -777,6 +806,12 @@ devtreeprop(char *path, char *key, void *val, int len)
 	if(strcmp(path, "/cpus") == 0
 	   && strcmp(key, "timebase-frequency") == 0 && len >= 4)
 		timebase = beget4(p);
+	if(strcmp(path, "/chosen") == 0 && ndtbchosen < nelem(dtbchosenprops)){
+		dtbchosenprops[ndtbchosen].key = key;
+		dtbchosenprops[ndtbchosen].val = p;
+		dtbchosenprops[ndtbchosen].len = len;
+		ndtbchosen++;
+	}
 	if(strncmp(path, "/chosen", 7) == 0){
 		if(strcmp(key, "bootargs") == 0){
 			if(preloadedini)	/* don't clobber a plan9.ini */
