@@ -630,7 +630,8 @@ ipitohart(int hart)
  * in particular, WFI may pause the core's cycle counter,
  * and it can be implemented as a NOP.
  *
- * note that halt, ainc, adec, and the spl* functions contain fences.
+ * halt and the spl* functions contain no fences; idlenowakehands
+ * has its own.
  */
 
 /* the global WFI halt (mch.s); devarch.c shadows this name with a static */
