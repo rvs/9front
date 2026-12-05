@@ -430,12 +430,14 @@ TEXT touser(SB), 1, $-4
 	/*
 	 * Drop sstatus.SPP to 0 so SRET returns to user mode (not supervisor),
 	 * and set SPIE so SIE = 1 after SRET (user can be preempted by clock).
+	 * Clear SIE until then: a trap taken before SRET would leave its own
+	 * pc in SEPC.
 	 * Read-modify-write the whole register — same idiom as _start uses
 	 * for setting SUM.
 	 */
 	MOV	CSR(SSTATUS), R9
-	MOV	$~0x100, R10		/* ~Spp */
-	AND	R10, R9, R9		/* clear SPP */
+	MOV	$~(Spp|Sie), R10
+	AND	R10, R9, R9		/* clear SPP and SIE */
 	OR	$0x20, R9, R9		/* set SPIE */
 	MOV	R9, CSR(SSTATUS)
 	MOV uzero(SB), R12
