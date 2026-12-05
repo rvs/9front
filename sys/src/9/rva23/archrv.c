@@ -644,7 +644,8 @@ idlenowakehands(void)
 	coherence();		/* make our changes visible to other harts */
 	if ((getsie() & Superie) == 0)
 		panic("sie csr has no S intrs enabled: %#p\n", getsie());
-	while (((ip = getsip() & getsie()) & Superie) == 0)
+	/* nrdy: a proc readied just before ipiwait was set got no ipi */
+	while (((ip = getsip() & getsie()) & Superie) == 0 && nrdy == 0)
 		halt();
 	coherence();		/* make other harts' changes visible to us */
 	/* service any pending external interrupt directly; irq() tolerates
@@ -706,7 +707,7 @@ idlehands(void)
 
 /*
  * wake some cpus in wfi state.  an interrupt will make one cpu break
- * out of wfi, but a qunlock probably should wake any idlers too.
+ * out of wfi; a readied process wakes idlers through readywakehart.
  *
  * idlewake is called from the locking primitives, among others, so we
  * can't use them within it.  however, note that on riscv64, ainc and adec
@@ -777,6 +778,28 @@ idlewake(void)
 	if (hartbm)				/* only set if using sbi */
 		sbisendipi(&hartbm);		/* wake them all at once */
 	waking = 0;
+}
+
+/*
+ * p has just been readied, often by a cpu that won't run it soon.
+ * Interrupt the cpu p is wired to, or idle ones if p isn't wired,
+ * rather than leave p waiting for their next clock tick.
+ */
+void
+readywakehart(Proc *p)
+{
+	Mach *mp;
+
+	coherence();		/* nrdy before ipiwait; see idlenowakehands */
+	if(!p->wired){
+		idlewake();
+		return;
+	}
+	if(p->affinity == m->machno)
+		return;
+	mp = MACHP(p->affinity);
+	if(mp->ipiwait && amoswapw(&mp->ipiwait, 0) != 0)
+		ipitohart(mp->hartid);
 }
 
 /*

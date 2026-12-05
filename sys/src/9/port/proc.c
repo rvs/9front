@@ -15,6 +15,7 @@ enum {
 
 int	schedgain = 30;	/* units in seconds */
 int	nrdy;
+void	(*readywake)(Proc*);
 
 static void updatecpu(Proc*);
 static int reprioritize(Proc*);
@@ -489,6 +490,8 @@ ready(Proc *p)
 		pt = proctrace;
 		if(pt != nil)
 			pt(p, SReady, 0);
+		if(readywake != nil)
+			readywake(p);
 	}
 	splx(s);
 }
