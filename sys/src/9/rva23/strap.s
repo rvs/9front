@@ -75,7 +75,6 @@ TEXT strap(SB), 1, $-4
 	/* this should be a no-op if we trapped from kernel mode. */
 	CSRRW	CSR(SSCRATCH), R(MACH), R(MACH)	/* save old m, load new m */
 	BEQ	R(MACH), trapaligned
-	FENCE
 
 	/* stash a few regs in m->regsave to free working registers */
 	MOV	R2, SAVESR2(R(MACH))		/* save SP */
@@ -174,7 +173,6 @@ syscallret:
 	MOV	(7*XLEN)(R2), R7	/* may have changed via fork or noted */
 return:
 	MOV	(2*XLEN)(R2), R2	/* restore SP */
-	FENCE
 	SRET				/* to CSR(SEPC) address */
 
 /* rfork return for child processes */

@@ -310,9 +310,7 @@ TEXT flushvatlb(SB), 1, $-4
  * non-zero, not just '1'. */
 TEXT	tas(SB), 1, $-4
 TEXT	_tas(SB), 1, $-4
-	FENCE_RW
-	AMOW(Amoswap, AQ|RL, 1, ARG, ARG)
-	FENCE_RW
+	AMOW(Amoswap, AQ|RL, 1, ARG, ARG)	/* aq|rl: fully ordered */
 	RET
 
 /*
@@ -449,8 +447,8 @@ TEXT touser(SB), 1, $-4
 // Courtesy of Geoff
 /*
  * Turn the Sie bit of SSTATUS on or off; leave the individual enables alone.
- * NB: the spl* functions contain barriers and it is safe to rely upon that.
- * Do we need these? Not sure yet. Leave it here for now.
+ * No fences: masking interrupts orders nothing with other harts, and
+ * a hart sees its own accesses in program order, interrupted or not.
  */
 
 TEXT splhi(SB), 1, $-4
@@ -460,7 +458,6 @@ _splhi:
 	AND	$Sie, R(ARG)		/* return old state */
 	BEQ	R(ARG), _spldone	/* intrs were disabled? */
 	MOV	LINK, SPLPC(R(MACH)) 	/* save PC in m->splpc for kprof */
-	FENCE
 _spldone:
 	RET
 
@@ -471,13 +468,12 @@ _spllo:
 	AND	$Sie, R(ARG)		/* return old state */
 	BNE	R(ARG), _spldone	/* Sie=1, intrs are enabled? */
 	/* they are disabled, so enable them */
-	FENCE
 	/*
 	 * strictly speaking, SPLLO should be after zeroing SPLPC,
 	 * but since even the profiling clock can't interrupt splhi,
 	 * we get more meaningful profiling results with SPLLO before it.
 	 */
-	SPLLO				/* enable super intrs; expect intr. */
+	CSRRS	CSR(SSTATUS), $Sie, R0	/* enable super intrs; expect intr. */
 	MOV	R0, SPLPC(R(MACH))	/* enabling; clear m->splpc */
 	RET
 
