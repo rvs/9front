@@ -185,6 +185,7 @@ mpinit(void)
 		return;
 	}
 	soc.idlewake = 1;	/* enable cross-cpu wakeup via software ipis */
+	readywake = readywakehart;
 	hsmstartall();
 }
 
