@@ -334,6 +334,7 @@ void clintipitohart(int hart);
 int ipitohart(int hart);
 void countipi(void);
 void idlewake(void);
+void readywakehart(Proc*);
 void mpinit(void);
 void hsmstartall(void);
 void archreset(void);
