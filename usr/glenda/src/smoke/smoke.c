@@ -288,8 +288,8 @@ files(void)
 /*
  * the parts of a kernel a port gets wrong: system call argument
  * passing, notes and the floating point state around them, 64-bit
- * file offsets, nsec, brk and stack growth, semaphores, fork, wait
- * and faults
+ * file offsets, nsec, the cycle counter, brk and stack growth,
+ * semaphores, fork, wait and faults
  */
 enum
 {
@@ -376,6 +376,22 @@ clock(void)
 	t1 = nsec();
 	if(t1-t0 < 90*1000000LL || t1-t0 > 5000*1000000LL)
 		fail("nsec: slept 100ms, took %lldns", t1-t0);
+}
+
+/* cycles stores the count, or 0 where there is no counter */
+void
+counter(void)
+{
+	uvlong c0, c1;
+
+	c0 = c1 = ~0ULL;
+	cycles(&c0);
+	sleep(10);
+	cycles(&c1);
+	if(c0 == ~0ULL || c1 == ~0ULL)
+		fail("cycles: stored nothing");
+	if(c0 != 0 && c1 == c0)
+		fail("cycles: stopped at %llud", c0);
 }
 
 int
@@ -476,6 +492,7 @@ kern(void)
 	notes();
 	offsets();
 	clock();
+	counter();
 	growth();
 	sems();
 	procs();

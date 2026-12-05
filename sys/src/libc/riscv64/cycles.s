@@ -2,5 +2,6 @@
 #define CYCLO		0xc00
 
 TEXT cycles(SB), 1, $-4				/* cycles since power up */
-	MOV	CSR(CYCLO), RARG
+	MOV	CSR(CYCLO), R9
+	MOV	R9, (RARG)
 	RET
