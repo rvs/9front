@@ -1,0 +1,9 @@
+[Unit]
+Description=Switch the BeagleV-Fire plug %i
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/bvf-power %i
+# chip-tool is a snap whose state is in root's home
+Environment=HOME=/root
+TimeoutStartSec=120

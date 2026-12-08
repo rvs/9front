@@ -1,0 +1,1 @@
+bvflab ALL=(root) NOPASSWD: /usr/local/sbin/bvf-stage stage, /usr/local/sbin/bvf-stage clear, /usr/local/sbin/bvf-stage check

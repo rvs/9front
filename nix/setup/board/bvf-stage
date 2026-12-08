@@ -1,0 +1,48 @@
+#!/bin/sh
+# bvf-stage stage|clear|check: the lab's staging helper, run as root
+# by sudo from bvf-stage-ssh.  stage reads a tar holding exactly kernel
+# and ci.scr; ci.scr is written last since its presence starts a job.
+set -eu
+dir=/boot/firmware/bvf
+max=67108864
+case "${1:-}" in
+check)
+	test -s $dir/board.dtb
+	echo ok
+	;;
+clear)
+	rm -f $dir/ci.scr $dir/kernel $dir/.new.*
+	sync
+	;;
+stage)
+	# without ci.scr nothing boots the kernel, so it can be replaced
+	# in place; the boot partition has no room for a second copy
+	rm -f $dir/ci.scr $dir/kernel $dir/.new.*
+	sync
+	tmp=$(mktemp -d /tmp/bvf-stage.XXXXXX)
+	trap 'rm -rf "$tmp"' EXIT
+	head -c $((max + 1)) | tar -x -C "$tmp" --no-same-owner --no-same-permissions kernel ci.scr
+	for f in kernel ci.scr; do
+		if [ -L "$tmp/$f" ] || [ ! -f "$tmp/$f" ] || [ "$(stat -c %s "$tmp/$f")" -gt $max ]; then
+			echo "bvf-stage: bad $f" >&2
+			exit 1
+		fi
+	done
+	need=$(( $(stat -c %s "$tmp/kernel") / 1024 + 64 ))
+	free=$(df -k --output=avail $dir | tail -1)
+	if [ "$free" -lt "$need" ]; then
+		echo "bvf-stage: boot partition full: ${free}K free, ${need}K needed" >&2
+		exit 1
+	fi
+	cp "$tmp/kernel" $dir/kernel
+	cp "$tmp/ci.scr" $dir/.new.ci
+	sync
+	mv $dir/.new.ci $dir/ci.scr
+	sync
+	echo staged
+	;;
+*)
+	echo "usage: bvf-stage stage|clear|check" >&2
+	exit 2
+	;;
+esac

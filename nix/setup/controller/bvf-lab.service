@@ -1,0 +1,29 @@
+[Unit]
+Description=BeagleV-Fire lab controller: test CI kernels and report check runs
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=bvflab
+Group=bvflab
+ExecStart=/usr/local/bin/nix serve
+Restart=on-failure
+RestartSec=30s
+TimeoutStopSec=2min
+
+StateDirectory=bvf-lab
+StateDirectoryMode=0750
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+[Install]
+WantedBy=multi-user.target

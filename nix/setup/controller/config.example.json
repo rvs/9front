@@ -1,0 +1,7 @@
+{
+	"repo": "aifoundry-org/9front",
+	"app_id": "",
+	"kernel": "riscv64/9bvf",
+	"agent": "bvflab@aifoundry1",
+	"agent_proxy": "/usr/local/bin/tailcat --key=client-default TARGET 22"
+}

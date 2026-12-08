@@ -1,0 +1,6 @@
+#!/bin/sh
+# Forced command of the lab's key: only the staging verbs.
+case "${SSH_ORIGINAL_COMMAND:-}" in
+stage|clear|check) exec sudo -n /usr/local/sbin/bvf-stage "$SSH_ORIGINAL_COMMAND" ;;
+*) echo "bvf-stage-ssh: refused" >&2; exit 2 ;;
+esac

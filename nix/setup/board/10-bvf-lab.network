@@ -1,0 +1,13 @@
+# nix: eth0.network plus a fixed address on the lab LAN, so the
+# lab can reach the board without reading dnsmasq's leases.  It sorts
+# before eth0.network, which it replaces.
+[Match]
+Name=eth0
+Type=ether
+
+[Link]
+RequiredForOnline=yes
+
+[Network]
+DHCP=ipv4
+Address=10.45.0.60/24
