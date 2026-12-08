@@ -1,0 +1,151 @@
+// Package expect drives a console the way the CI's expect scripts do:
+// wait for exact strings in what the machine prints, send it lines,
+// and fail early on a panic.
+package expect
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// Session is a conversation with a console.  It is not safe for
+// concurrent use.
+type Session struct {
+	w io.Writer
+	// Timeout bounds each Want; 60 s if zero.
+	Timeout time.Duration
+	// Fail are patterns that end any Want that is not waiting for
+	// them, such as a panic message; they must match a whole line.
+	Fail []*regexp.Regexp
+	// Log, if not nil, gets everything the console prints.
+	Log io.Writer
+
+	in   chan []byte // what the console prints, closed at EOF
+	err  error       // why in was closed
+	buf  []byte      // printed and not yet consumed
+	eof  bool
+	done chan struct{}
+}
+
+// Panic is the default failure pattern: a Plan 9 kernel panic.
+var Panic = regexp.MustCompile(`panic: [^\r\n]*[\r\n]`)
+
+// New starts reading r, the console's output; w is its input.
+func New(r io.Reader, w io.Writer) *Session {
+	s := &Session{w: w, Fail: []*regexp.Regexp{Panic}, in: make(chan []byte, 64), done: make(chan struct{})}
+	go s.read(r)
+	return s
+}
+
+func (s *Session) read(r io.Reader) {
+	defer close(s.in)
+	for {
+		b := make([]byte, 4096)
+		n, err := r.Read(b)
+		if n > 0 {
+			select {
+			case s.in <- b[:n]:
+			case <-s.done:
+				return
+			}
+		}
+		if err != nil {
+			if err != io.EOF {
+				s.err = err
+			}
+			return
+		}
+	}
+}
+
+// Close stops reading.
+func (s *Session) Close() {
+	select {
+	case <-s.done:
+	default:
+		close(s.done)
+	}
+}
+
+// Error is why a Want failed.
+type Error struct {
+	Want   string
+	Reason string // "timeout", "eof" or "unexpected"
+	Text   string // the failing line, or the last line before EOF
+}
+
+func (e *Error) Error() string {
+	switch e.Reason {
+	case "unexpected":
+		return "unexpected " + e.Text
+	case "eof":
+		return fmt.Sprintf("eof waiting for %q: %s", e.Want, e.Text)
+	}
+	return fmt.Sprintf("timeout waiting for %q", e.Want)
+}
+
+// Want waits for str and returns what was printed before it.  What it
+// returns and str itself are consumed.
+func (s *Session) Want(str string) (string, error) {
+	d := s.Timeout
+	if d == 0 {
+		d = 60 * time.Second
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	for {
+		if i := bytes.Index(s.buf, []byte(str)); i >= 0 {
+			before := string(s.buf[:i])
+			s.buf = s.buf[i+len(str):]
+			return before, nil
+		}
+		for _, re := range s.Fail {
+			if m := re.Find(s.buf); m != nil {
+				return "", &Error{Want: str, Reason: "unexpected", Text: strings.TrimRight(string(m), "\r\n")}
+			}
+		}
+		if s.eof {
+			return "", &Error{Want: str, Reason: "eof", Text: lastLine(s.buf)}
+		}
+		select {
+		case b, ok := <-s.in:
+			if !ok {
+				s.eof = true
+				continue
+			}
+			if s.Log != nil {
+				s.Log.Write(b)
+			}
+			s.buf = append(s.buf, b...)
+		case <-timer.C:
+			return "", &Error{Want: str, Reason: "timeout"}
+		}
+	}
+}
+
+func lastLine(b []byte) string {
+	l := strings.Split(strings.TrimSpace(string(b)), "\n")
+	return strings.TrimSpace(l[len(l)-1])
+}
+
+// WantNot waits for str and fails if not appeared before it.
+func (s *Session) WantNot(not, str string) error {
+	before, err := s.Want(str)
+	if err != nil {
+		return err
+	}
+	if strings.Contains(before, not) {
+		return fmt.Errorf("%q before %q", not, str)
+	}
+	return nil
+}
+
+// Send types str on the console.
+func (s *Session) Send(str string) error {
+	_, err := io.WriteString(s.w, str)
+	return err
+}

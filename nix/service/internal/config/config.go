@@ -1,0 +1,282 @@
+// Package config reads the service's JSON configuration.
+package config
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"bvflab/internal/board"
+)
+
+// Duration is a time.Duration written as a Go duration string.
+type Duration time.Duration
+
+func (d Duration) D() time.Duration { return time.Duration(d) }
+
+func (d *Duration) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		return fmt.Errorf("want a duration string like \"90s\": %w", err)
+	}
+	v, err := time.ParseDuration(s)
+	if err != nil {
+		return err
+	}
+	*d = Duration(v)
+	return nil
+}
+
+func (d Duration) MarshalJSON() ([]byte, error) { return json.Marshal(time.Duration(d).String()) }
+
+type Config struct {
+	// GitHub
+	Repo           string   `json:"repo"`    // owner/name
+	APIURL         string   `json:"api_url"` // REST API root
+	Workflow       string   `json:"workflow"`
+	AppID          string   `json:"app_id"` // app ID or client ID, the JWT issuer
+	InstallationID int64    `json:"installation_id"`
+	PrivateKey     string   `json:"private_key"` // path
+	CheckName      string   `json:"check_name"`
+	ArtifactPrefix string   `json:"artifact_prefix"`
+	Tarball        string   `json:"tarball"` // inside the artifact zip
+	Kernel         string   `json:"kernel"`  // inside the tarball
+	AllowForks     bool     `json:"allow_forks"`
+	MaxAge         Duration `json:"max_age"` // ignore runs older than this
+	PollInterval   Duration `json:"poll_interval"`
+	RetestCommand  string   `json:"retest_command"`
+	Trusted        []string `json:"trusted"` // author associations allowed to retest
+	CommentOnPR    bool     `json:"comment_on_pr"`
+	Userland       bool     `json:"userland"` // also boot on the run's userland and run its tests
+
+	// controller to agent; without agent the board is local
+	Agent           string   `json:"agent"`             // ssh destination of the agent's account
+	AgentKey        string   `json:"agent_key"`         // path
+	AgentKnownHosts string   `json:"agent_known_hosts"` // path
+	AgentProxy      string   `json:"agent_proxy"`       // ssh ProxyCommand, if any
+	AgentTimeout    Duration `json:"agent_timeout"`     // from submission to report
+
+	// lab
+	SpoolDir     string   `json:"spool_dir"` // the agent's
+	StateDir     string   `json:"state_dir"`
+	Serial       string   `json:"serial"`
+	Baud         int      `json:"baud"`
+	BoardHost    string   `json:"board_host"`  // ssh destination of the board's staging account
+	SSHKey       string   `json:"ssh_key"`     // path
+	KnownHosts   string   `json:"known_hosts"` // path
+	BoardDir     string   `json:"board_dir"`   // staging directory as U-Boot names it
+	DTB          string   `json:"dtb"`
+	PowerUnit    string   `json:"power_unit"`
+	BootArgs     string   `json:"boot_args"`
+	LoadCmd      string   `json:"load_cmd"`
+	KernelAddr   string   `json:"kernel_addr"`
+	FDTAddr      string   `json:"fdt_addr"`
+	OffTime      Duration `json:"off_time"`
+	JobTimeout   Duration `json:"job_timeout"`
+	Linger       Duration `json:"linger"`
+	LinuxTimeout Duration `json:"linux_timeout"`
+	RecoverTries int      `json:"recover_tries"`
+	LinuxReady   string   `json:"linux_ready"`
+	Pass         []string `json:"pass"`
+	Fail         []string `json:"fail"`
+
+	// the agent's userland tests; without a source it runs none
+	UserlandSource   string   `json:"userland_source"`    // repository the commits are fetched from
+	UserlandDir      string   `json:"userland_dir"`       // mirror, roots and the served root link
+	UserlandBootArgs string   `json:"userland_boot_args"` // mount the served root
+	UserlandTest     string   `json:"userland_test"`      // rc command the booted system runs
+	UserlandTimeout  Duration `json:"userland_timeout"`
+	UserlandFail     []string `json:"userland_fail"` // besides the tests' own failure
+
+	pass, fail, userlandFail []*regexp.Regexp
+	ready                    *regexp.Regexp
+}
+
+func defaults() Config {
+	return Config{
+		APIURL:         "https://api.github.com",
+		Workflow:       "kernel.yml",
+		PrivateKey:     "/etc/bvf-lab/app.pem",
+		CheckName:      "BeagleV-Fire",
+		ArtifactPrefix: "9front-riscv64-",
+		Tarball:        "riscv64.tar.gz",
+		AllowForks:     true,
+		MaxAge:         Duration(72 * time.Hour),
+		PollInterval:   Duration(time.Minute),
+		RetestCommand:  "/bvf-lab retest",
+		Trusted:        []string{"OWNER", "MEMBER", "COLLABORATOR"},
+
+		AgentKey:        "/etc/bvf-lab/agent_ed25519",
+		AgentKnownHosts: "/etc/bvf-lab/agent_known_hosts",
+		AgentTimeout:    Duration(20 * time.Minute),
+
+		SpoolDir:     "/var/lib/bvf-lab/spool",
+		StateDir:     "/var/lib/bvf-lab",
+		Serial:       "/dev/serial/by-id/usb-FTDI_FT232R_USB_UART_A50285BI-if00-port0",
+		Baud:         115200,
+		BoardHost:    "bvflab@10.45.0.60",
+		SSHKey:       "/etc/bvf-lab/board_ed25519",
+		KnownHosts:   "/etc/bvf-lab/board_known_hosts",
+		BoardDir:     "bvf/",
+		DTB:          "board.dtb",
+		PowerUnit:    "bvf-power@%s.service",
+		BootArgs:     "console=0",
+		LoadCmd:      "load mmc 0:${distro_bootpart}",
+		KernelAddr:   "0x80200000",
+		FDTAddr:      "0x8a000000",
+		OffTime:      Duration(5 * time.Second),
+		JobTimeout:   Duration(2 * time.Minute),
+		Linger:       Duration(10 * time.Second),
+		LinuxTimeout: Duration(3 * time.Minute),
+		RecoverTries: 3,
+		LinuxReady:   "login:",
+		Pass:         []string{"bootargs is"},
+		Fail:         []string{"panic: "},
+
+		UserlandDir:      "/var/lib/bvf-lab/userland",
+		UserlandBootArgs: "console=0 nobootprompt=tcp fs=10.45.0.1 auth=10.45.0.1 user=glenda service=terminal",
+		UserlandTest:     "/usr/glenda/bin/rc/smoke",
+		UserlandTimeout:  Duration(5 * time.Minute),
+		UserlandFail:     []string{"panic: ", "bootargs is", "address is", `user\[`},
+	}
+}
+
+var reHost = regexp.MustCompile(`^[a-z_][a-z0-9_-]*@[A-Za-z0-9.-]+$`)
+
+var reUnit = regexp.MustCompile(`^[A-Za-z0-9@_.-]*%s[A-Za-z0-9@_.-]*\.service$`)
+
+// Parse reads the configuration of the GitHub service.
+func Parse(b []byte) (*Config, error) {
+	c, err := parse(b)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case strings.Count(c.Repo, "/") != 1 || strings.HasPrefix(c.Repo, "/") || strings.HasSuffix(c.Repo, "/"):
+		return nil, fmt.Errorf("config: repo %q is not owner/name", c.Repo)
+	case !strings.HasPrefix(c.APIURL, "https://") && !strings.HasPrefix(c.APIURL, "http://127.0.0.1:"):
+		return nil, fmt.Errorf("config: api_url %q is not https", c.APIURL)
+	case c.AppID == "":
+		return nil, fmt.Errorf("config: app_id is required")
+	case c.Kernel == "":
+		return nil, fmt.Errorf("config: kernel is required")
+	case c.PollInterval.D() < 10*time.Second:
+		return nil, fmt.Errorf("config: poll_interval %v is too short", c.PollInterval.D())
+	case c.MaxAge.D() <= 0:
+		return nil, fmt.Errorf("config: max_age must be positive")
+	}
+	return c, nil
+}
+
+// ParseLocal reads the configuration needed to boot a local kernel.
+func ParseLocal(b []byte) (*Config, error) { return parse(b) }
+
+func parse(b []byte) (*Config, error) {
+	c := defaults()
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	// One key at a time, so that errors name the key.
+	for k, v := range raw {
+		one, _ := json.Marshal(map[string]json.RawMessage{k: v})
+		dec := json.NewDecoder(bytes.NewReader(one))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&c); err != nil {
+			return nil, fmt.Errorf("config: %s: %w", k, err)
+		}
+	}
+	var err error
+	if c.pass, err = compile("pass", c.Pass); err != nil {
+		return nil, err
+	}
+	if c.fail, err = compile("fail", c.Fail); err != nil {
+		return nil, err
+	}
+	if c.ready, err = regexp.Compile(c.LinuxReady); err != nil || c.LinuxReady == "" {
+		return nil, fmt.Errorf("config: linux_ready %q: %v", c.LinuxReady, err)
+	}
+	if !reUnit.MatchString(c.PowerUnit) {
+		return nil, fmt.Errorf("config: power_unit %q must be a .service name with one %%s", c.PowerUnit)
+	}
+	if !reHost.MatchString(c.BoardHost) {
+		return nil, fmt.Errorf("config: board_host %q is not user@host", c.BoardHost)
+	}
+	if c.Agent != "" && !reHost.MatchString(c.Agent) {
+		return nil, fmt.Errorf("config: agent %q is not user@host", c.Agent)
+	}
+	if strings.ContainsAny(c.AgentProxy, "\r\n") {
+		return nil, fmt.Errorf("config: agent_proxy must be one line")
+	}
+	if c.AgentTimeout.D() < time.Minute {
+		return nil, fmt.Errorf("config: agent_timeout %v is too short", c.AgentTimeout.D())
+	}
+	if _, err := board.JobScript(c.Board(), "check"); err != nil {
+		return nil, fmt.Errorf("config: boot_args, load_cmd, kernel_addr, fdt_addr, board_dir or dtb: %w", err)
+	}
+	if c.userlandFail, err = compile("userland_fail", c.UserlandFail); err != nil {
+		return nil, err
+	}
+	if c.UserlandSource != "" {
+		ub := c.Board()
+		ub.BootArgs = c.UserlandBootArgs
+		if _, err := board.JobScript(ub, "check"); err != nil {
+			return nil, fmt.Errorf("config: userland_boot_args: %w", err)
+		}
+		if !strings.HasPrefix(c.UserlandSource, "https://") {
+			return nil, fmt.Errorf("config: userland_source %q is not https", c.UserlandSource)
+		}
+		if !filepath.IsAbs(c.UserlandDir) {
+			return nil, fmt.Errorf("config: userland_dir %q is not absolute", c.UserlandDir)
+		}
+		if c.UserlandTimeout.D() < 30*time.Second {
+			return nil, fmt.Errorf("config: userland_timeout %v is too short", c.UserlandTimeout.D())
+		}
+	}
+	return &c, nil
+}
+
+func compile(name string, pats []string) ([]*regexp.Regexp, error) {
+	if len(pats) == 0 {
+		return nil, fmt.Errorf("config: %s needs at least one pattern", name)
+	}
+	var res []*regexp.Regexp
+	for _, p := range pats {
+		re, err := regexp.Compile(p)
+		if err != nil {
+			return nil, fmt.Errorf("config: %s: %w", name, err)
+		}
+		res = append(res, re)
+	}
+	return res, nil
+}
+
+// UserlandFailures are the agent's failure patterns for userland jobs.
+func (c *Config) UserlandFailures() []*regexp.Regexp { return c.userlandFail }
+
+func (c *Config) Owner() string { o, _, _ := strings.Cut(c.Repo, "/"); return o }
+func (c *Config) Name() string  { _, n, _ := strings.Cut(c.Repo, "/"); return n }
+
+// Board returns the board's configuration.
+func (c *Config) Board() board.Config {
+	return board.Config{
+		OffTime:      c.OffTime.D(),
+		JobTimeout:   c.JobTimeout.D(),
+		Linger:       c.Linger.D(),
+		LinuxTimeout: c.LinuxTimeout.D(),
+		LinuxReady:   c.ready,
+		Pass:         c.pass,
+		Fail:         c.fail,
+		BootArgs:     c.BootArgs,
+		LoadCmd:      c.LoadCmd,
+		KernelAddr:   c.KernelAddr,
+		FDTAddr:      c.FDTAddr,
+		Dir:          c.BoardDir,
+		DTB:          c.DTB,
+		RecoverTries: c.RecoverTries,
+	}
+}

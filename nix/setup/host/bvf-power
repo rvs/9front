@@ -1,0 +1,20 @@
+#!/bin/sh
+# bvf-power on|off: switch the BeagleV-Fire's Matter plug (chip-tool
+# node 1, endpoint 1) and fail unless the plug confirms.  Runs as root,
+# from bvf-power@.service only, because chip-tool's fabric keys live in
+# root's snap data.
+set -u
+case "${1:-}" in
+on|off) ;;
+*) echo "usage: bvf-power on|off" >&2; exit 2 ;;
+esac
+for try in 1 2 3; do
+	out=$(timeout 30 chip-tool onoff "$1" 1 1 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
+	if printf '%s\n' "$out" | grep -q 'status = 0x00 (SUCCESS)'; then
+		exit 0
+	fi
+	printf '%s\n' "$out" | grep -aE 'Error|status = ' | tail -2 >&2
+	echo "bvf-power: $1 attempt $try failed" >&2
+	sleep 2
+done
+exit 1

@@ -1,0 +1,286 @@
+# nix
+
+This is the former bvf-lab tool. Its executable is named `nix`; it is
+unrelated to the Nix package manager and can conflict with that executable.
+The existing bvf-lab service, account, configuration paths, and retest
+command retain their names for compatibility. Check the destination before
+installing: the setup scripts use `/usr/local/bin/nix`. The controller
+installer refuses to overwrite a different file there, including an older
+version of this program; inspect and replace it deliberately when upgrading.
+
+Boots the riscv64 kernels that the `kernel.yml` workflow of a GitHub
+repository builds on a BeagleV-Fire, and reports each as a check run on
+the commit.
+
+The lab is split in two so that the GitHub App's key stays off the
+machine next to the board:
+
+- The **controller** (`nix serve`, on a trusted machine) holds the
+  App's key and does all the GitHub work: it polls GitHub, downloads
+  artifacts and reports check runs.  It needs no inbound connections.
+- The **agent** (`nix agent`, on aifoundry1) has no GitHub access at
+  all.  It boots kernels the controller submits over ssh, through an
+  account whose only command is `nix remote` (submit, status, raw,
+  cancel, health), and keeps the reports until the controller fetches
+  them; the ssh connection may drop at any time.
+
+Every minute the controller lists completed workflow runs, open pull
+requests and new comments, and for each commit not yet tested it
+
+1. downloads the run's `9front-riscv64-*` artifact and extracts the
+   kernel from `riscv64.tar.gz`; if there is no such artifact or
+   kernel, it does nothing more (no check run, no comment),
+2. creates a queued check run (`BeagleV-Fire`),
+3. submits the kernel to the agent, which copies it over SSH to the
+   board's boot partition while the board runs Linux, with a one-shot
+   U-Boot script,
+4. power-cycles the board with the Matter plug and watches the UART
+   until the kernel prints `bootargs is` (pass) or `panic: ` (fail), or
+   times out,
+5. power-cycles the board back into Linux and completes the check run
+   with the verdict and the console.
+
+| verdict | check run |
+|-|-|
+| the kernel booted | success |
+| the kernel panicked or hung | failure |
+| no riscv64 artifact or no such kernel in it | none |
+| the artifact expired before the boot | skipped |
+| lab trouble after one retry | neutral |
+
+### Userland tests
+
+With `"userland": true` in the controller's config, the controller also
+sends the artifact's `riscv64.tar.gz` and the commit (about 80 MB per
+job).  The agent then
+
+1. fetches the commit anonymously (`--depth=1`, from
+   `userland_source`, normally `https://github.com/aifoundry-org/9front`;
+   fork pull requests' commits are fetchable there too) into a bare
+   mirror,
+2. builds the root as the CI does: `git archive` of the commit with the
+   tarball unpacked over it, plus a hook at the end of
+   `rc/bin/termrc.local`,
+3. points `/var/lib/bvf-lab/userland/root` at it, which `nix 9p`
+   serves on 10.45.0.1:564 (`bvf-lab-9p.socket`, 9P2000, no
+   authentication),
+4. boots the kernel with `nobootprompt=tcp fs=10.45.0.1 auth=10.45.0.1
+   user=glenda service=terminal`.  The kernel gets an address by DHCP
+   and mounts the root.  Once the network is up, the hook runs
+   `/usr/glenda/bin/rc/smoke` (the CI's smoke tests, which reach
+   example.com) and prints `BVF-LAB-TESTS-PASS <nonce>` or
+   `BVF-LAB-TESTS-FAIL <nonce>` on the console.
+
+The console then goes through these stages: `init: starting` (root
+mounted), `BVF-LAB-TESTS-START` (tests running), then the result.  The
+job fails on a panic, on a `bootargs is` prompt (the root could not be
+mounted) or after `userland_timeout` (5m).  The agent keeps only the
+latest root.  `nix 9p` opens the root through an `os.Root`, so
+symlinks in a tree cannot reach anything outside it; its sandbox shows
+it only the userland directory besides.
+
+A trusted user (OWNER, MEMBER, COLLABORATOR) can comment
+`/bvf-lab retest` on a pull request to test its head again; if there
+is nothing to test, the lab says so in a reply.
+
+## Layout
+
+- `service/`: the Go program `nix` (module `bvflab`).
+  - `nix serve`: the controller.
+  - `nix plan`: lists what the controller would queue now; changes
+    nothing.
+  - `nix agent`: the agent; `nix remote` is its ssh command.
+  - `nix boot kernel`: boots a local kernel and prints the console;
+    on the controller it goes through the agent.  On aifoundry1 stop
+    `bvf-lab-agent` first, since both use the board.
+  - `nix boot -recover`: power-cycles the board into Linux.
+  - `nix boot -userland riscv64.tar.gz -sha commit kernel`: on the
+    controller, a userland job by hand.
+  - `nix 9p dir`: the 9P file server for the board's root
+    (`internal/rootfs` on `internal/ninep`, a copy of hugelgupf/p9 with
+    plain 9P2000 added; see NOTICE.md).
+  - `nix qemu [-riscv64 ...]`: the CI's `.github/ci/qemu`
+    launcher, run at the top of a checkout with binaries in it; same
+    flags and environment.  The CI's `cpu.nvram` is generated
+    (`internal/nvram`), not read from the checkout.
+  - `nix qemutest [-o dir] [-j n] kernel [test ...]`: the CI's
+    `qemutest.sh`, with the tests in Go (see below).
+  - `nix etsoc1 -firmware fw_jump.bin kernel [check ...]`: boots
+    9maxion on an ET-SoC-1 card's Maxion cores and tests it on its
+    console (see below).
+  - `nix etsoc1 -bench out.json ...` and `nix boot -userland
+    ... -sha ... -bench out.json kernel`: benchmarks on the Maxion and
+    the BeagleV-Fire; `nix bench -compare a.json b.json` compares
+    them (see below).
+- `setup/controller/`: setup of the controller (`install.sh`, as root;
+  it prints the key that the agent's setup takes).
+- `setup/host/`: setup of aifoundry1 (`install.sh key`, as root).
+- `setup/board/`: one-time setup of the board (`install-board.sh`,
+  `install-hook.sh`, with sudo on the board).
+
+Build: `cd service && CGO_ENABLED=0 go build ./cmd/nix`, then install
+the binary as `/usr/local/bin/nix` on aifoundry1.
+
+## QEMU
+
+`internal/qemu` turns a `Machine` (architecture, kernel, memory, harts,
+board, CPU, command line, 9P root, nvram, network, device tree, load
+address, display) into a QEMU command line and the files it names,
+without running anything, so tests pin both.  `Launch` maps the
+launcher's flags onto a `Machine`; hardware acceleration is used where
+a paused probe machine starts.
+
+`internal/qemutest` holds the riscv64 kernel tests, one `Test` each:
+
+    {
+        Name:  "aiasense",
+        Doc:   "APLIC source modes come from the DT's interrupt flags",
+        Board: "virt,aia=aplic-imsic",
+        DTS: Within("serial@10000000 {", "};",
+            Replace("interrupts = <0x0a 0x04>;", "interrupts = <0x0a 0x01>;")),
+        Script: func(c *C) {
+            c.Want("aplic: src 10 for eia32: cfg 4 ")
+        },
+    },
+
+`DTS` edits the source of QEMU's own device tree (dumped with
+`dumpdtb`, through `dtc`); `Script` drives the console with `Want`,
+`WantNot`, `RC` (to the ramdisk shell), `Run`, `Has` and `Lacks`, and
+stops at the first failure, as `t.Fatal` does; a panic fails any wait
+but one for it.  Run them with `nix qemutest kernel` (logs in
+`qemutest.out/NAME.log`) or as Go tests:
+
+    go test ./internal/qemutest -kernel /path/to/9rva23 -run 'Kernel/virt$' -v
+
+With no tests named, the ones for the kernel's file name run: those
+under `rva20/` for 9rva20, `maxion/` for 9maxion (`maxion/cpuwait`
+for 9maxioncpuwait), and the top ones for 9rva23 or any other name.  They need
+`qemu-system-riscv64` and, for device tree edits, `dtc`; `handoff` needs
+the `opensbi` package's firmware.
+
+## ET-SoC-1
+
+`internal/etsoc1` boots 9maxion on the Maxion cores of an Esperanto
+ET-SoC-1 PCIe card and tests it, from the machine its UARTs are
+plugged into (the Maxion's console, `/dev/ttyUSB3`, and the service
+processor's, `/dev/ttyUSB1`, which is only logged):
+
+    nix etsoc1 -firmware fw_jump.bin riscv64/9maxion
+
+It generates the device tree (the GiB at 0x8600000000, or with `-all`
+all 32 GiB but the firmware's; `-harts`, `-bootargs`) and compiles it
+with `dtc`; over ssh to the card's host (`-host`, default
+`root@esperanto-soc5`) it checks that no SDK workload runs, stages
+OpenSBI's `fw_jump.bin` (`-firmware`, required), the kernel, the tree
+and a zeroed configuration page in a temporary directory, checks their
+sha256 there and runs `et-maxion boot`, which stops the cores, writes
+the images into the card's DRAM and starts them.  The console, opened
+exclusively before the boot, gets the checks (`nix etsoc1 -list`):
+the boot and harts, `cputype` on each hart, the device tree, the
+clock, memory, `regs` from qemutest (a process's sstatus stays the
+kernel's), a long typed line, `smp`, `forkwake` (wired forks on every
+hart at once take less than ten times as long as on one) and `fpswitch`
+from qemutest's tests.  They share one boot, run in order and stop
+at the first failure.  Typing is one byte every `-type-delay` (30 ms):
+the polled console loses faster input.  At the end the Maxion is
+stopped (`-keep` leaves 9front running).  Logs go to `etsoc1.out/`:
+`console.log`, `sp.log`, `et-maxion.log` and the `maxion.dts` booted.
+`-guard cmd` runs a local check before touching the card.
+
+The QEMU side of the Maxion is `nix qemutest riscv64/9maxion`.
+
+## Benchmarks
+
+`internal/bench` compares cores: the Maxion's against the BeagleV-Fire's
+U54s.  The benchmarks (`nix bench -list`) use only what a 9front
+kernel's RAM disk has (awk, dd, rc), so they run at the Maxion's
+console right after boot and, on the BeagleV-Fire, as the test of a
+userland job.  They are an rc script (`nix bench -script`):
+
+- awk loops of integer and floating point arithmetic, awk doubling and
+  comparing 16 MiB strings (malloc, memmove, memcmp), dd from
+  `/dev/zero` a MiB at a time (the kernel's memset), dd through a pipe,
+  one-byte dd (system calls), rc forking subshells; and `sleep 5`, a
+  check of the system's clock against the host's.
+- Each runs first as one copy wired to hart 0, then, after all have,
+  as one copy wired to each hart at once.  A copy is a new rc that
+  forks its environment and writes `wired h` to its `/proc` ctl
+  file; its children inherit that.  Before the benchmarks the script
+  checks that wiring works: system calls made wired to the first hart
+  and to the last must be counted on that hart in `/dev/sysstat`, and
+  made wired to every hart at once, on every hart, in less than twice
+  the time one hart takes.
+- Each prints its `/dev/time` before and after and its output, which
+  must be the expected result on every copy.
+
+The run writes the results as JSON and prints them: seconds, the
+host's seconds, the rate (work of all copies per second) and, on all
+harts, the scaling (how many harts' worth of work got done):
+
+    nix etsoc1 -firmware fw_jump.bin -bench maxion.json riscv64/9maxion
+    nix boot -userland riscv64.tar.gz -sha commit -bench bvf.json 9bvf
+    nix bench -compare maxion.json bvf.json
+
+The comparison gives how many times faster the first is, and that per
+hart and clock cycle, using the MHz in `/dev/cputype` (rva23 kernels
+before the commit "rva23: measure the cpu clock" print 0 there; give
+the rates with `-mhz a,b`).  Forks on all harts at once are about 100
+times slower than on one, on both 9maxion and 9bvf (December 2026), so
+`fork` does only 200 and each Maxion benchmark may take 10 minutes.  Name
+benchmarks after the kernel to run only those.  On the BeagleV-Fire
+the script reaches the agent with the job (`test.rc` in the
+submission), goes into the root as `/rc/bin/bvf-lab-test` and runs
+instead of the configured test; the job's timeout (5 minutes) bounds
+the boot and all the benchmarks.  Use a userland whose awk, dd and rc
+are the Maxion kernel's, for the comparison to be of the cores alone.
+
+## The GitHub App
+
+Create an app owned by the organization, with no webhook, and these
+repository permissions:
+
+- Actions: read (runs, artifacts)
+- Checks: read and write
+- Pull requests: read
+- Issues: read and write (retest comments, replies, reactions)
+- Metadata: read
+
+Install it on the repository only, generate a private key, and give
+it to the controller's `install.sh`.  Then, on the controller:
+
+    vi /etc/bvf-lab/config.json     # app_id, kernel
+    sudo -u bvflab -H nix plan  # check credentials and the plan
+    systemctl enable --now bvf-lab
+    journalctl -fu bvf-lab
+
+`config.json` needs `repo`, `app_id` (the client ID or the app ID) and
+`kernel` (the kernel's path in the tarball, e.g. `riscv64/9bvf`), and
+`agent` and `agent_proxy` to reach the agent; see
+`service/internal/config/config.go` for the other settings and their
+defaults.  To make the check required, add `BeagleV-Fire` to the branch
+protection rules once it has reported.
+
+## Trying it without GitHub
+
+`cmd/fakegh` serves an in-memory GitHub with one completed run whose
+artifact holds a given kernel, and prints the check runs it receives:
+
+    fakegh /tmp/9bvf10 &      # listens on 127.0.0.1:8099
+    # config.json with "api_url": "http://127.0.0.1:8099", "app_id": "1",
+    # "installation_id": 1, any RSA key as private_key, its own state_dir
+    sudo -u bvflab nix serve -config dry.json
+
+## Files
+
+- Controller, `/var/lib/bvf-lab/state.json`: jobs; delete it to forget
+  them (commits already reported are not reported again).
+- Controller, `/var/lib/bvf-lab/logs/`: raw and timestamped console of
+  each job.
+- Agent, `/var/lib/bvf-lab/spool/`: submitted jobs, kept for a week,
+  and the board's health.
+- Agent, `/var/lib/bvf-lab/userland/`: `mirror.git`, `roots/<job>` and
+  the served `root` link; `/etc/bvf-lab/config.json` sets
+  `userland_source` (no source: userland jobs fail without booting).
+- On the board, `/boot/firmware/bvf/`: the staged kernel, the device tree
+  and the one-shot `ci.scr`; `/boot/firmware/boot.scr.stock` is the
+  original boot script.
