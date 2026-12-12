@@ -373,6 +373,22 @@ func TestKernelGoneBeforeBoot(t *testing.T) {
 	}
 }
 
+// A build without the board's kernel is not a failure of the lab or of
+// the kernel: the check run, already announced, ends neutral, not skipped.
+func TestKernelMissingFromTheBuildEndsNeutral(t *testing.T) {
+	r, gh, b, _ := setup(t, kernelBytes(t))
+	j := queuedJob(t, r)
+	os.Remove(r.cachePath(j))
+	r.Kernel = "riscv64/9other"
+	if _, err := r.Execute(context.Background(), j); err != nil {
+		t.Fatal(err)
+	}
+	if c := gh.only(t); c.Conclusion != "neutral" || !strings.Contains(c.Output.Title, "No riscv64/9other") ||
+		len(b.jobs) != 0 || j.State != state.Done {
+		t.Fatalf("%+v %+v, %d boots, %+v", c, c.Output, len(b.jobs), j)
+	}
+}
+
 func TestSweepRemovesStaleKernels(t *testing.T) {
 	r, _, _, _ := setup(t, kernelBytes(t))
 	j := queuedJob(t, r)

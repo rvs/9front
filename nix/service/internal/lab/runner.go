@@ -157,7 +157,7 @@ func (r *Runner) Execute(ctx context.Context, j *state.Job) (healthy bool, err e
 	case errors.As(err, &missing) && j.CheckRunID == 0:
 		return true, r.skip(ctx, j, missing)
 	case errors.As(err, &missing):
-		return true, r.finish(ctx, j, "skipped", "", missing.title, missing.Error()+".", "")
+		return true, r.finish(ctx, j, missing.conclusion, "", missing.title, missing.Error()+".", "")
 	case err != nil && (ctx.Err() != nil || isGitHub(err)):
 		return true, err
 	}
