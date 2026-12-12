@@ -108,9 +108,9 @@ var Benches = []Bench{
 	},
 	{
 		Name: "syscall",
-		Doc:  "dd copies 200000 bytes one at a time: 400000 reads and writes",
+		Doc:  "dd copies 200000 bytes one at a time: 600000 reads, errstrs and writes",
 		Fn:   `dd -if /dev/zero -of /dev/null -bs 1 -count 200000 >[2]/dev/null`,
-		Work: 400000, Unit: "syscall", Per: true,
+		Work: 600000, Unit: "syscall", Per: true,
 	},
 	{
 		Name: "fork",

@@ -200,8 +200,8 @@ func TestRates(t *testing.T) {
 	}{
 		{"memset", 1, 2, "512 MiB/s"},
 		{"memset", 4, 2, "2.05e+03 MiB/s"},
-		{"syscall", 1, 2, "5.00 µs/syscall"},
-		{"syscall", 4, 2, "1.25 µs/syscall"},
+		{"syscall", 1, 2, "3.33 µs/syscall"},
+		{"syscall", 4, 2, "0.83 µs/syscall"},
 		{"awkfp", 0, 0.4, "1 M sqrt/s"},
 		{"sleep", 1, 5, ""},
 	} {
