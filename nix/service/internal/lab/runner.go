@@ -147,7 +147,6 @@ func (r *Runner) complete(ctx context.Context, j *state.Job, conclusion, title, 
 func (r *Runner) Execute(ctx context.Context, j *state.Job) (healthy bool, err error) {
 	start := r.now()
 	j.State, j.Started = state.Running, start
-	j.Tries++
 	if err := r.State.Save(); err != nil {
 		return true, err
 	}
@@ -176,6 +175,11 @@ func (r *Runner) Execute(ctx context.Context, j *state.Job) (healthy bool, err e
 		return true, r.finish(ctx, j, "failure", "fail", "Kernel unusable", fmt.Sprintf("%s from %s: %v.", r.Kernel, art, err), "")
 	}
 
+	// Tries counts the boots, not the attempts GitHub spoiled.
+	j.Tries++
+	if err := r.State.Save(); err != nil {
+		return true, err
+	}
 	rep, err := r.boot(ctx, j, kern)
 	if ctx.Err() != nil {
 		return true, ctx.Err()

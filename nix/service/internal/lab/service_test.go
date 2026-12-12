@@ -198,6 +198,30 @@ func TestJobThatKeepsInterruptingIsGivenUp(t *testing.T) {
 	}
 }
 
+// GitHub failing before the boot is no reason to give the job up.
+func TestGitHubBlipsBeforeTheBootDoNotUseUpTheTries(t *testing.T) {
+	s, gh, b := newService(t, kernelBytes(t))
+	b.healthy = true
+	j := queuedJob(t, s.Runner)
+	ctx := context.Background()
+	gh.fail = errors.New("502")
+	for range s.Runner.MaxTries + 1 {
+		if _, err := s.Step(ctx); err == nil {
+			t.Fatal("no error")
+		}
+	}
+	gh.fail = nil
+	if _, err := s.Step(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(b.jobs) != 1 || j.State != state.Done || j.Tries != 1 {
+		t.Fatalf("boots %d, %+v", len(b.jobs), j)
+	}
+	if c := gh.only(t); c.Conclusion != "success" {
+		t.Fatalf("%+v %+v", c, c.Output)
+	}
+}
+
 func TestRunStopsWithTheContext(t *testing.T) {
 	s, gh, b := newService(t, kernelBytes(t))
 	b.report.Result = console.Result{Verdict: console.Pass}
