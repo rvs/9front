@@ -46,6 +46,9 @@ func boot(args []string) error {
 		return err
 	}
 	if *bootArgs != "" {
+		if cfg.Agent != "" {
+			return fmt.Errorf("-bootargs cannot reach the agent: set boot_args in its config")
+		}
 		cfg.BootArgs = *bootArgs
 	}
 	if (*userland == "") != (*sha == "") || (*userland != "" && cfg.Agent == "") {
