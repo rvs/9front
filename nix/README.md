@@ -118,6 +118,15 @@ is nothing to test, the lab says so in a reply.
 - `setup/board/`: one-time setup of the board (`install-board.sh`,
   `install-hook.sh`, with sudo on the board).
 
+The agent reaches the board's staging account with its own key and
+checks the board's ssh host key.  `install-board.sh` wants `lab.pub`
+beside it, a copy of the agent's `/etc/bvf-lab/board_ed25519.pub`
+(which the host's `install.sh` makes); no installer writes
+`/etc/bvf-lab/board_known_hosts`, so once the board is set up, record
+its key on aifoundry1:
+
+    ssh-keyscan -t ed25519 10.45.0.60 >/etc/bvf-lab/board_known_hosts
+
 Build: `cd service && CGO_ENABLED=0 go build ./cmd/nix`, then install
 the binary as `/usr/local/bin/nix` on aifoundry1.
 
