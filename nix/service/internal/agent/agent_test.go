@@ -401,7 +401,7 @@ type local struct {
 	calls []string
 }
 
-func (l *local) Run(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
+func (l *local) RunRetry(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
 	l.mu.Lock()
 	l.calls = append(l.calls, strings.Join(args, " "))
 	fail := l.fail != nil && l.fail(args)

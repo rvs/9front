@@ -154,7 +154,7 @@ func (c *Card) boot(ctx context.Context, im Images, log io.Writer) error {
 	// run again if ssh could not connect.
 	cl := c.ssh(2 * time.Minute)
 	cl.Retries, cl.RetryDelay = 2, 5*time.Second
-	out, err := cl.Run(ctx, archive(files), bootScript(im, files))
+	out, err := cl.RunRetry(ctx, archive(files), bootScript(im, files))
 	log.Write(out)
 	if err != nil {
 		fmt.Fprintf(log, "%v\n", err)

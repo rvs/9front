@@ -63,7 +63,7 @@ func (s *SSH) Check(ctx context.Context) error { return s.run(ctx, "check", nil,
 func (s *SSH) run(ctx context.Context, verb string, stdin []byte, want string) error {
 	c := sshcmd.Client{Host: s.Host, Key: s.Key, KnownHosts: s.KnownHosts, Command: s.Command,
 		Timeout: s.Timeout, Retries: s.Retries, RetryDelay: s.RetryDelay}
-	out, err := c.Run(ctx, stdin, verb)
+	out, err := c.RunRetry(ctx, stdin, verb)
 	if err != nil {
 		return fmt.Errorf("board %w", err)
 	}

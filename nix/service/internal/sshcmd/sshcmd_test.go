@@ -49,12 +49,12 @@ func TestErrorsCarryStderr(t *testing.T) {
 func TestOnlyConnectionFailuresAreRetried(t *testing.T) {
 	c, dir := fake(t, "echo x >>$D/n\n[ $(wc -l <$D/n) -ge 3 ] || exit 255\necho ok\n")
 	c.Retries, c.RetryDelay = 3, time.Millisecond
-	if out, err := c.Run(context.Background(), nil, "x"); err != nil || string(out) != "ok\n" {
+	if out, err := c.RunRetry(context.Background(), nil, "x"); err != nil || string(out) != "ok\n" {
 		t.Fatalf("%q %v", out, err)
 	}
 	c, dir = fake(t, "echo x >>$D/n\nexit 1\n")
 	c.Retries, c.RetryDelay = 3, time.Millisecond
-	c.Run(context.Background(), nil, "x")
+	c.RunRetry(context.Background(), nil, "x")
 	if n, _ := os.ReadFile(dir + "/n"); len(n) != 2 {
 		t.Fatalf("ran %d times", len(n)/2)
 	}
@@ -63,7 +63,7 @@ func TestOnlyConnectionFailuresAreRetried(t *testing.T) {
 func TestTimeoutIsRetriedButCancelIsNot(t *testing.T) {
 	c, dir := fake(t, "echo x >>$D/n\nexec sleep 10\n")
 	c.Timeout, c.Retries, c.RetryDelay = 200*time.Millisecond, 2, time.Millisecond
-	_, err := c.Run(context.Background(), nil, "x")
+	_, err := c.RunRetry(context.Background(), nil, "x")
 	if err == nil || !strings.Contains(err.Error(), "timed out") {
 		t.Fatal(err)
 	}
@@ -74,11 +74,30 @@ func TestTimeoutIsRetriedButCancelIsNot(t *testing.T) {
 	defer cancel()
 	c.Timeout = 5 * time.Second
 	os.Remove(dir + "/n")
-	if _, err := c.Run(ctx, nil, "x"); err == nil {
+	if _, err := c.RunRetry(ctx, nil, "x"); err == nil {
 		t.Fatal("no error")
 	}
 	if n, _ := os.ReadFile(dir + "/n"); len(n) != 2 {
 		t.Fatalf("ran %d times after cancel", len(n)/2)
+	}
+}
+
+func TestRunDoesNotRepeatAnAmbiguousCommand(t *testing.T) {
+	c, dir := fake(t, "echo x >>$D/n\nexit 255\n")
+	c.Retries, c.RetryDelay = 3, time.Millisecond
+	if _, err := c.Run(context.Background(), nil, "side-effect"); err == nil {
+		t.Fatal("succeeded")
+	}
+	if n, _ := os.ReadFile(dir + "/n"); len(n) != 2 {
+		t.Fatalf("ran %d times", len(n)/2)
+	}
+	c, dir = fake(t, "echo x >>$D/n\nexec sleep 10\n")
+	c.Timeout, c.Retries, c.RetryDelay = 200*time.Millisecond, 3, time.Millisecond
+	if _, err := c.Run(context.Background(), nil, "side-effect"); err == nil {
+		t.Fatal("succeeded")
+	}
+	if n, _ := os.ReadFile(dir + "/n"); len(n) != 2 {
+		t.Fatalf("ran %d times after a timeout", len(n)/2)
 	}
 }
 

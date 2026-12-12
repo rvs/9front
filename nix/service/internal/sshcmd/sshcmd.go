@@ -20,14 +20,23 @@ type Client struct {
 	Options    []string // more -o options, e.g. "ProxyCommand=..."
 	Command    string   // default "ssh"
 	Timeout    time.Duration
-	Retries    int // attempts when ssh cannot connect or times out
+	Retries    int // attempts of RunRetry when ssh cannot connect or times out
 	RetryDelay time.Duration
 }
 
-// Run runs args on the host, with stdin if not nil, and returns what
-// it printed on standard output.  Commands must be safe to repeat:
-// one that timed out is run again.
+// Run runs args on the host once, with stdin if not nil, and returns
+// what it printed on standard output.  It does not retry: ssh also
+// fails, with a timeout or status 255, when the connection drops after
+// the command has run, and then running it again repeats its effects.
 func (c *Client) Run(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
+	out, _, err := c.once(ctx, stdin, args)
+	return out, err
+}
+
+// RunRetry is Run for a command that is safe to repeat: if ssh cannot
+// connect or times out, it runs the command again, Retries attempts in
+// all, RetryDelay apart.
+func (c *Client) RunRetry(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
 	var (
 		out   []byte
 		err   error

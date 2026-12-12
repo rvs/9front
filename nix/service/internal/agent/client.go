@@ -12,9 +12,11 @@ import (
 	"bvflab/internal/board"
 )
 
-// Remote runs commands on the agent's host.
+// Remote runs commands on the agent's host.  All of them are safe to
+// repeat (a job is submitted under its own id, once), so RunRetry
+// may run one again after a lost connection.
 type Remote interface {
-	Run(ctx context.Context, stdin []byte, args ...string) ([]byte, error)
+	RunRetry(ctx context.Context, stdin []byte, args ...string) ([]byte, error)
 }
 
 // Client is the controller's view of the board through the agent.
@@ -43,13 +45,13 @@ func (c *Client) Run(ctx context.Context, j board.Job) (board.Report, error) {
 		}
 		in, args = buf.Bytes(), append(args, j.SHA)
 	}
-	if _, err := c.Remote.Run(ctx, in, args...); err != nil {
+	if _, err := c.Remote.RunRetry(ctx, in, args...); err != nil {
 		return board.Report{}, fmt.Errorf("submit to the lab agent: %w", err)
 	}
 	deadline := time.Now().Add(c.Timeout)
 	var lastErr error
 	for {
-		out, err := c.Remote.Run(ctx, nil, "status", j.Nonce)
+		out, err := c.Remote.RunRetry(ctx, nil, "status", j.Nonce)
 		var st Status
 		if err == nil {
 			err = json.Unmarshal(out, &st)
@@ -64,7 +66,7 @@ func (c *Client) Run(ctx context.Context, j board.Job) (board.Report, error) {
 			c.log().Warn("agent status", "job", j.Nonce, "err", err)
 		case st.State == Done:
 			if j.RawLog != nil {
-				if raw, err := c.Remote.Run(ctx, nil, "raw", j.Nonce); err == nil {
+				if raw, err := c.Remote.RunRetry(ctx, nil, "raw", j.Nonce); err == nil {
 					j.RawLog.Write(raw)
 				}
 			}
@@ -95,7 +97,7 @@ func (c *Client) Run(ctx context.Context, j board.Job) (board.Report, error) {
 func (c *Client) cancel(id string) {
 	ctx, done := context.WithTimeout(context.Background(), time.Minute)
 	defer done()
-	if _, err := c.Remote.Run(ctx, nil, "cancel", id); err != nil {
+	if _, err := c.Remote.RunRetry(ctx, nil, "cancel", id); err != nil {
 		c.log().Warn("agent cancel", "job", id, "err", err)
 	}
 }
@@ -106,7 +108,7 @@ func (c *Client) Recover(ctx context.Context) (bool, string) {
 	deadline := time.Now().Add(c.HealthWait)
 	why := ""
 	for {
-		out, err := c.Remote.Run(ctx, nil, "health")
+		out, err := c.Remote.RunRetry(ctx, nil, "health")
 		var h Health
 		if err == nil {
 			err = json.Unmarshal(out, &h)
