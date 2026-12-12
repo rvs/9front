@@ -437,7 +437,7 @@ func TestInfraIsRetriedThenNeutral(t *testing.T) {
 
 func TestBoardErrorIsInfra(t *testing.T) {
 	r, gh, b, _ := setup(t, kernelBytes(t))
-	b.err = errors.New("board stage: no route to host")
+	b.report, b.err = board.Report{}, errors.New("board stage: no route to host")
 	r.MaxTries = 1
 	j := queuedJob(t, r)
 	healthy, err := r.Execute(context.Background(), j)
@@ -446,6 +446,24 @@ func TestBoardErrorIsInfra(t *testing.T) {
 	}
 	if c := gh.only(t); c.Conclusion != "neutral" || !strings.Contains(c.Output.Summary, "no route to host") {
 		t.Fatalf("%+v %+v", c, c.Output)
+	}
+}
+
+// The kernel booted; a failing plug on the way back to Linux says
+// nothing against it.
+func TestVerdictStandsWhenTheWayBackToLinuxFails(t *testing.T) {
+	r, gh, b, _ := setup(t, kernelBytes(t))
+	b.err = errors.New("power off: plug unreachable")
+	j := queuedJob(t, r)
+	healthy, err := r.Execute(context.Background(), j)
+	if err != nil || healthy {
+		t.Fatalf("healthy=%v err=%v", healthy, err)
+	}
+	if c := gh.only(t); c.Conclusion != "success" || !strings.Contains(c.Output.Summary, "plug unreachable") {
+		t.Fatalf("%+v %+v", c, c.Output)
+	}
+	if j.State != state.Done || len(b.jobs) != 1 {
+		t.Errorf("%+v, %d boots", j, len(b.jobs))
 	}
 }
 

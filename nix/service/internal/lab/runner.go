@@ -187,8 +187,12 @@ func (r *Runner) Execute(ctx context.Context, j *state.Job) (healthy bool, err e
 	sum := sha256.Sum256(kern)
 	facts := fmt.Sprintf("| | |\n|-|-|\n| kernel | `%s` from `%s` |\n| sha256 | `%x` |\n| size | %d bytes |\n| run | %s |\n",
 		r.Kernel, art, sum, len(kern), j.RunURL)
-	if err != nil {
+	switch {
+	case err != nil && rep.Verdict == console.Pending:
 		rep.Verdict, rep.Reason, rep.Healthy = console.Infra, err.Error(), false
+	case err != nil:
+		// The kernel's verdict stands; the way back to Linux failed.
+		rep.Healthy, rep.Health = false, err.Error()
 	}
 	if rep.Verdict == console.Infra && j.Tries < r.MaxTries {
 		j.State, j.Reason = state.Queued, rep.Reason
