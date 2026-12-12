@@ -18,8 +18,9 @@ type Session struct {
 	w io.Writer
 	// Timeout bounds each Want; 60 s if zero.
 	Timeout time.Duration
-	// Fail are patterns that end any Want that is not waiting for
-	// them, such as a panic message; they must match a whole line.
+	// Fail are patterns that end any Want that sees one before the
+	// string it waits for, such as a panic message; they must match
+	// a whole line.
 	Fail []*regexp.Regexp
 	// Log, if not nil, gets everything the console prints.
 	Log io.Writer
@@ -98,15 +99,15 @@ func (s *Session) Want(str string) (string, error) {
 	timer := time.NewTimer(d)
 	defer timer.Stop()
 	for {
-		if i := bytes.Index(s.buf, []byte(str)); i >= 0 {
+		// Which comes first decides, not which read brought it.
+		i := bytes.Index(s.buf, []byte(str))
+		if m := s.failure(); m != nil && (i < 0 || m[0] < i) {
+			return "", &Error{Want: str, Reason: "unexpected", Text: strings.TrimRight(string(s.buf[m[0]:m[1]]), "\r\n")}
+		}
+		if i >= 0 {
 			before := string(s.buf[:i])
 			s.buf = s.buf[i+len(str):]
 			return before, nil
-		}
-		for _, re := range s.Fail {
-			if m := re.Find(s.buf); m != nil {
-				return "", &Error{Want: str, Reason: "unexpected", Text: strings.TrimRight(string(m), "\r\n")}
-			}
 		}
 		if s.eof {
 			return "", &Error{Want: str, Reason: "eof", Text: lastLine(s.buf)}
@@ -125,6 +126,18 @@ func (s *Session) Want(str string) (string, error) {
 			return "", &Error{Want: str, Reason: "timeout"}
 		}
 	}
+}
+
+// failure is where the first match of Fail is in what was printed, or
+// nil.
+func (s *Session) failure() []int {
+	var first []int
+	for _, re := range s.Fail {
+		if m := re.FindIndex(s.buf); m != nil && (first == nil || m[0] < first[0]) {
+			first = m
+		}
+	}
+	return first
 }
 
 func lastLine(b []byte) string {

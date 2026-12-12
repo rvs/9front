@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -50,8 +51,10 @@ func TestWantFails(t *testing.T) {
 		{[]string{"a\r\npanic: fault\r\nmore"}, "bootargs is", `unexpected panic: fault`},
 		{[]string{"cpu0: ", "panic: ", "no", " memory\n"}, "x", `unexpected panic: no memory`},
 		{[]string{"one\r\nlast line\r\n"}, "x", `eof waiting for "x": last line`},
-		// The string waited for wins over a panic printed with it.
-		{[]string{"panic: x\nfound"}, "found", ""},
+		// Whichever is printed first wins, however the reads split.
+		{[]string{"panic: x\nfound"}, "found", "unexpected panic: x"},
+		{[]string{"panic: x\n", "found"}, "found", "unexpected panic: x"},
+		{[]string{"found\npanic: x\n"}, "found", ""},
 		{[]string{"panic: boom\n"}, "panic: boom", ""},
 	} {
 		s, _ := session(t, tt.chunks...)
@@ -66,6 +69,15 @@ func TestWantFails(t *testing.T) {
 		if !errors.As(err, &e) || err.Error() != tt.err {
 			t.Errorf("%q: %v, want %s", tt.chunks, err, tt.err)
 		}
+	}
+}
+
+func TestWantReportsFirstFailure(t *testing.T) {
+	s, _ := session(t, "first\nsecond\nready")
+	s.Fail = []*regexp.Regexp{regexp.MustCompile("second\n"), regexp.MustCompile("first\n")}
+	_, err := s.Want("ready")
+	if err == nil || err.Error() != "unexpected first" {
+		t.Fatalf("got %v, want the first failure", err)
 	}
 }
 
