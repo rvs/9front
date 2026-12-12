@@ -97,6 +97,7 @@ func TestRejects(t *testing.T) {
 		{`{"repo":"a/b","app_id":"1","kernel":"k","typo_field":1}`, "typo_field"},
 		{`{"repo":"a/b","app_id":"1","kernel":"k","poll_interval":"1s"}`, "poll_interval"},
 		{`{"repo":"a/b","app_id":"1","kernel":"k","userland_fail":["("]}`, "userland_fail"},
+		{`{"repo":"a/b","app_id":"1","kernel":"k","userland":true}`, "userland needs an agent"},
 		{`{"repo":"a/b","app_id":"1","kernel":"k","userland_source":"http://x"}`, "userland_source"},
 		{`{"repo":"a/b","app_id":"1","kernel":"k","userland_source":"https://x","userland_boot_args":"a;b"}`, "userland_boot_args"},
 		{`{"repo":"a/b","app_id":"1","kernel":"k","userland_source":"https://x","userland_dir":"rel"}`, "userland_dir"},
@@ -106,6 +107,16 @@ func TestRejects(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want mention of %q", tc.json, err, tc.want)
 		}
+	}
+}
+
+func TestUserlandGoesThroughTheAgent(t *testing.T) {
+	c, err := Parse([]byte(`{"repo":"a/b","app_id":"1","kernel":"k","userland":true,"agent":"bvflab@aifoundry1"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.Userland {
+		t.Errorf("userland not set: %+v", c)
 	}
 }
 

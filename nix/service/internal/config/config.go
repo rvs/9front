@@ -168,6 +168,8 @@ func Parse(b []byte) (*Config, error) {
 		return nil, fmt.Errorf("config: poll_interval %v is too short", c.PollInterval.D())
 	case c.MaxAge.D() <= 0:
 		return nil, fmt.Errorf("config: max_age must be positive")
+	case c.Userland && c.Agent == "":
+		return nil, fmt.Errorf("config: userland needs an agent: a board on this host boots the kernel alone, with no root")
 	}
 	return c, nil
 }
