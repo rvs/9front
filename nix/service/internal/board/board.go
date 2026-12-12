@@ -257,6 +257,15 @@ func (b *Board) boot(ctx context.Context, cycled *bool, raw io.Writer, timeout t
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
+		// a full ch must not keep the reader from seeing stop
+		send := func(r rx) bool {
+			select {
+			case ch <- r:
+				return true
+			case <-stop:
+				return false
+			}
+		}
 		buf := make([]byte, 4096)
 		for {
 			select {
@@ -265,11 +274,11 @@ func (b *Board) boot(ctx context.Context, cycled *bool, raw io.Writer, timeout t
 			default:
 			}
 			n, err := b.Console.ReadTimeout(buf, 50*time.Millisecond)
-			if n > 0 {
-				ch <- rx{at: time.Since(t0), data: append([]byte(nil), buf[:n]...)}
+			if n > 0 && !send(rx{at: time.Since(t0), data: append([]byte(nil), buf[:n]...)}) {
+				return
 			}
 			if err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
-				ch <- rx{at: time.Since(t0), err: err}
+				send(rx{at: time.Since(t0), err: err})
 				return
 			}
 		}
