@@ -3,10 +3,13 @@ package agent
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"time"
 
 	"bvflab/internal/board"
@@ -45,6 +48,8 @@ func (c *Client) Run(ctx context.Context, j board.Job) (board.Report, error) {
 		}
 		in, args = buf.Bytes(), append(args, j.SHA)
 	}
+	sum := sha256.Sum256(in)
+	args = append(args, strconv.Itoa(len(in)), hex.EncodeToString(sum[:]))
 	if _, err := c.Remote.RunRetry(ctx, in, args...); err != nil {
 		return board.Report{}, fmt.Errorf("submit to the lab agent: %w", err)
 	}

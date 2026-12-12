@@ -2,20 +2,27 @@ package agent
 
 import (
 	"archive/tar"
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
 
 // Serve carries out one command from the controller, as the forced
-// command of its ssh key:
+// command of its ssh key.  A submission's stdin has exactly len bytes
+// with the SHA-256 sum sum, so that one cut short by a dead connection
+// is refused, not run:
 //
-//	submit id	kernel on stdin; prints ok
-//	submit id sha	a tar of kernel and userland.tar.gz on stdin; prints ok
+//	submit id len sum	kernel on stdin; prints ok
+//	submit id sha len sum	a tar of kernel and userland.tar.gz on stdin; prints ok
 //	status id	prints the job's Status as JSON
 //	raw id		prints the job's console bytes
 //	cancel id	drops the job if still queued; prints ok
@@ -30,8 +37,10 @@ func Serve(s *Spool, cmdline string, stdin io.Reader, stdout io.Writer, now time
 	switch {
 	case verb == "health":
 		want = 1
-	case verb == "submit" && len(f) == 3:
-		want = 3
+	case verb == "submit" && len(f) == 5:
+		want = 5
+	case verb == "submit":
+		want = 4
 	}
 	if len(f) != want {
 		return fmt.Errorf("refused: %.80q", cmdline)
@@ -39,12 +48,20 @@ func Serve(s *Spool, cmdline string, stdin io.Reader, stdout io.Writer, now time
 	switch verb {
 	case "submit":
 		var sub Submission
-		var err error
-		if len(f) == 3 {
-			sub, err = readSubmission(stdin)
+		userland := len(f) == 5
+		in, err := newFrame(stdin, f[len(f)-2], f[len(f)-1], userland)
+		if err != nil {
+			return err
+		}
+		if userland {
+			sub, err = readSubmission(in)
 			sub.SHA = f[2]
 		} else {
-			sub.Kernel, err = io.ReadAll(io.LimitReader(stdin, MaxKernel+1))
+			sub.Kernel, err = io.ReadAll(in)
+		}
+		// A cut-off stream fails the parse too; say why.
+		if ferr := in.check(); ferr != nil {
+			return ferr
 		}
 		if err != nil {
 			return err
@@ -88,6 +105,54 @@ func Serve(s *Spool, cmdline string, stdin io.Reader, stdout io.Writer, now time
 		return json.NewEncoder(stdout).Encode(h)
 	}
 	return fmt.Errorf("refused: %.80q", cmdline)
+}
+
+// frame is the n bytes of a submission, and the sum they must have.
+type frame struct {
+	r    io.Reader // up to one byte more than n
+	h    hash.Hash
+	n    int64
+	sum  []byte
+	read int64
+}
+
+// newFrame reads the submission's length and sum, as the arguments of
+// Serve give them.  With a userland there is room for a kernel, a
+// userland and a script and the tar's own blocks; without, for a kernel.
+func newFrame(r io.Reader, length, sum string, userland bool) (*frame, error) {
+	n, err := strconv.ParseInt(length, 10, 64)
+	max := int64(MaxKernel)
+	if userland {
+		max += MaxUserland + MaxScript + 1<<20
+	}
+	if err != nil || n < 0 || n > max {
+		return nil, fmt.Errorf("submission: bad length %.40q", length)
+	}
+	b, err := hex.DecodeString(sum)
+	if err != nil || len(b) != sha256.Size {
+		return nil, fmt.Errorf("submission: bad sha-256 sum %.80q", sum)
+	}
+	return &frame{r: io.LimitReader(r, n+1), h: sha256.New(), n: n, sum: b}, nil
+}
+
+func (f *frame) Read(p []byte) (int, error) {
+	n, err := f.r.Read(p)
+	f.h.Write(p[:n])
+	f.read += int64(n)
+	return n, err
+}
+
+// check reads what is left and fails unless there were exactly n
+// bytes and they have the sum.
+func (f *frame) check() error {
+	io.Copy(io.Discard, f)
+	switch {
+	case f.read != f.n:
+		return fmt.Errorf("submission: %d bytes, want %d", f.read, f.n)
+	case !bytes.Equal(f.h.Sum(nil), f.sum):
+		return errors.New("submission: wrong sha-256 sum")
+	}
+	return nil
 }
 
 // readSubmission reads a tar of exactly a kernel and a userland, and

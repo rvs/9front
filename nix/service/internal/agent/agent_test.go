@@ -3,8 +3,10 @@ package agent
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"sync"
@@ -32,6 +34,9 @@ const (
 )
 
 func spool(t *testing.T) *Spool { return &Spool{Dir: t.TempDir()} }
+
+// framing is the length and sum a submission of b is sent with.
+func framing(b []byte) string { return fmt.Sprintf(" %d %x", len(b), sha256.Sum256(b)) }
 
 func TestSubmitValidatesAndIsIdempotent(t *testing.T) {
 	s := spool(t)
@@ -152,7 +157,7 @@ func TestServeUserlandSubmission(t *testing.T) {
 	var in bytes.Buffer
 	WriteSubmission(&in, Submission{Kernel: k, Userland: []byte("U")})
 	var out bytes.Buffer
-	if err := Serve(s, "submit "+idA+" "+sha, &in, &out, t0); err != nil || out.String() != "ok\n" {
+	if err := Serve(s, "submit "+idA+" "+sha+framing(in.Bytes()), &in, &out, t0); err != nil || out.String() != "ok\n" {
 		t.Fatalf("%q %v", out.String(), err)
 	}
 	if j, _ := s.Next(); j.SHA != sha || j.Script != "" {
@@ -161,7 +166,7 @@ func TestServeUserlandSubmission(t *testing.T) {
 	// with a script
 	in.Reset()
 	WriteSubmission(&in, Submission{Kernel: k, Userland: []byte("U"), Script: []byte("echo hi\n")})
-	if err := Serve(s, "submit "+idC+" "+sha, &in, &out, t0); err != nil {
+	if err := Serve(s, "submit "+idC+" "+sha+framing(in.Bytes()), &in, &out, t0); err != nil {
 		t.Fatal(err)
 	}
 	s.Finish(idA, board.Report{}, nil)
@@ -171,11 +176,58 @@ func TestServeUserlandSubmission(t *testing.T) {
 		t.Fatalf("%q", b)
 	}
 	// a bare kernel is not a submission with a commit
-	if err := Serve(s, "submit "+idB+" "+sha, bytes.NewReader(k), &out, t0); err == nil {
+	if err := Serve(s, "submit "+idB+" "+sha+framing(k), bytes.NewReader(k), &out, t0); err == nil {
 		t.Error("accepted a kernel without a userland")
 	}
-	if err := Serve(s, "submit "+idB+" "+sha+" x", bytes.NewReader(k), &out, t0); err == nil {
+	if err := Serve(s, "submit "+idB+" "+sha+framing(k)+" x", bytes.NewReader(k), &out, t0); err == nil {
 		t.Error("accepted extra arguments")
+	}
+}
+
+// A submission that is not what the sender framed is refused whole:
+// an ssh connection that dies mid-transfer looks like a clean EOF.
+func TestServeRefusesWhatIsNotFramed(t *testing.T) {
+	k := kernel(t)
+	// a kernel that is more than its header, cut after the header
+	full := append(bytes.Clone(k), make([]byte, 4096)...)
+	var tarball bytes.Buffer
+	WriteSubmission(&tarball, Submission{Kernel: full, Userland: []byte("U")})
+	tarFrame := framing(tarball.Bytes())
+	corrupt := bytes.Clone(full)
+	corrupt[len(corrupt)-1] ^= 1
+	for _, tt := range []struct {
+		name, cmd string
+		in        []byte
+		err       string
+	}{
+		{"truncated kernel", "submit " + idA + framing(full), full[:len(k)], "bytes, want"},
+		{"truncated userland", "submit " + idA + " " + sha + tarFrame, tarball.Bytes()[:tarball.Len()-1000], "bytes, want"},
+		{"extra bytes", "submit " + idA + framing(k), append(bytes.Clone(k), 0), "bytes, want"},
+		{"corrupt kernel", "submit " + idA + framing(full), corrupt, "wrong sha-256"},
+		{"no frame", "submit " + idA, full, "refused"},
+		{"bad length", "submit " + idA + " x " + fmt.Sprintf("%x", sha256.Sum256(full)), full, "bad length"},
+		{"negative length", "submit " + idA + " -1 " + fmt.Sprintf("%x", sha256.Sum256(full)), full, "bad length"},
+		{"huge length", fmt.Sprintf("submit %s %d %x", idA, MaxKernel+1, sha256.Sum256(full)), full, "bad length"},
+		{"bad sum", "submit " + idA + " 1 abc", full, "bad sha-256"},
+	} {
+		s := spool(t)
+		var out bytes.Buffer
+		err := Serve(s, tt.cmd, bytes.NewReader(tt.in), &out, t0)
+		if err == nil || !strings.Contains(err.Error(), tt.err) {
+			t.Errorf("%s: %v, want %q", tt.name, err, tt.err)
+		}
+		if exists(s.path(idA)) || out.Len() != 0 {
+			t.Errorf("%s: queued, or said %q", tt.name, out.String())
+		}
+	}
+	// and the whole of it is accepted
+	s := spool(t)
+	var out bytes.Buffer
+	if err := Serve(s, "submit "+idA+framing(full), bytes.NewReader(full), &out, t0); err != nil || out.String() != "ok\n" {
+		t.Fatalf("%q %v", out.String(), err)
+	}
+	if j, err := s.Next(); err != nil || j.ID != idA || len(j.Kernel) != len(full) {
+		t.Fatalf("%+v %v", j, err)
 	}
 }
 
@@ -212,11 +264,11 @@ func TestServe(t *testing.T) {
 			t.Errorf("%q accepted: %q", cmd, out)
 		}
 	}
-	if out, err := serve("submit "+idA, k); err != nil || out != "ok\n" {
+	if out, err := serve("submit "+idA+framing(k), k); err != nil || out != "ok\n" {
 		t.Fatalf("%q %v", out, err)
 	}
 	big := append(bytes.Clone(k), make([]byte, MaxKernel)...)
-	if _, err := serve("submit "+idB, big); err == nil {
+	if _, err := serve("submit "+idB+framing(big), big); err == nil {
 		t.Error("accepted an oversized kernel")
 	}
 	out, _ := serve("status "+idA, nil)
