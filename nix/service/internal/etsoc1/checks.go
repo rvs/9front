@@ -18,9 +18,45 @@ type Check struct {
 	Script func(c *expect.C)
 }
 
-// Checks are the tests for a boot with layout l, boot first; the
+// The check profiles.
+const (
+	// ProfileBasic only checks that the kernel starts and gets to the shell.
+	ProfileBasic = "basic"
+	// ProfileET checks what the Maxion port of 9front must do.
+	ProfileET = "et"
+)
+
+// BasicChecks are the tests that need nothing of the kernel but a
+// bootrc prompt: not its name, load address, clock or features, so
+// any 9front kernel for the card passes them.
+func BasicChecks() []Check {
+	return []Check{{
+		Name: "boot",
+		Doc:  "OpenSBI starts the kernel, bootrc prompts and !rc starts the shell",
+		Script: func(c *expect.C) {
+			c.Want("OpenSBI v")
+			c.Want("bootargs is")
+			c.Send("!rc\r")
+			c.Want("% ")
+		},
+	}}
+}
+
+// ChecksFor are the checks of profile for a boot with layout l.
+func ChecksFor(l Layout, profile string) ([]Check, error) {
+	switch profile {
+	case ProfileBasic:
+		return BasicChecks(), nil
+	case ProfileET:
+		return ETChecks(l), nil
+	}
+	return nil, fmt.Errorf("no etsoc1 check profile %s", profile)
+}
+
+// ETChecks are the tests of 9maxion for a boot with layout l, boot
+// first, which also needs the Maxion's kernel, address and clock; the
 // others are the ones of maxion/*.t in qemutest that the card can run.
-func Checks(l Layout) []Check {
+func ETChecks(l Layout) []Check {
 	n := l.harts()
 	r := []Check{
 		{
@@ -123,11 +159,11 @@ func Checks(l Layout) []Check {
 // BenchTimeout bounds each benchmark.
 var BenchTimeout = 10 * time.Minute
 
-// Bench is the boot check followed by a check that runs the
+// Bench is the basic boot check followed by a check that runs the
 // benchmarks bs, typing their script a line at a time; bench.Parse
 // reads the results from the console.
-func Bench(l Layout, bs []bench.Bench) []Check {
-	return []Check{Checks(l)[0], {
+func Bench(bs []bench.Bench) []Check {
+	return []Check{BasicChecks()[0], {
 		Name: "bench",
 		Doc:  "the benchmarks",
 		Script: func(c *expect.C) {

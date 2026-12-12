@@ -80,6 +80,11 @@ type fakeCard struct {
 }
 
 func newCard(t *testing.T, status string, answers map[string]string) *fakeCard {
+	return newCardBoot(t, status, answers, bootText)
+}
+
+// newCardBoot is a card whose kernel prints boot when started.
+func newCardBoot(t *testing.T, status string, answers map[string]string, boot string) *fakeCard {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "bin")
 	os.Mkdir(bin, 0o755)
@@ -101,20 +106,20 @@ func newCard(t *testing.T, status string, answers map[string]string) *fakeCard {
 		dir:   dir,
 		typed: make(chan string, 100),
 	}
-	go f.play(m, answers)
+	go f.play(m, boot, answers)
 	return f
 }
 
-// play is the card: once booted it prints bootText and runs a shell
+// play is the card: once booted it prints boot and runs a shell
 // that echoes what is typed and answers from answers.
-func (f *fakeCard) play(m *os.File, answers map[string]string) {
+func (f *fakeCard) play(m *os.File, boot string, answers map[string]string) {
 	for {
 		if _, err := os.Stat(filepath.Join(f.dir, "booted")); err == nil {
 			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	m.WriteString(bootText)
+	m.WriteString(boot)
 	in := bufio.NewReader(m)
 	for {
 		line, err := in.ReadString('\r')
@@ -172,7 +177,7 @@ func TestRunPasses(t *testing.T) {
 	f := newCard(t, "0", answers)
 	out := filepath.Join(f.dir, "out")
 	var reported []Result
-	rs, err := f.card.Run(context.Background(), images, Checks(Layout{Harts: 2}), out, func(r Result) { reported = append(reported, r) })
+	rs, err := f.card.Run(context.Background(), images, ETChecks(Layout{Harts: 2}), out, func(r Result) { reported = append(reported, r) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +224,7 @@ func TestRunStopsAtTheFirstFailure(t *testing.T) {
 	}
 	a["cat '#r/rtcctl'"] = "source host\r\n"
 	f := newCard(t, "0", a)
-	rs, err := f.card.Run(context.Background(), images, Checks(Layout{Harts: 2}), filepath.Join(f.dir, "out"), nil)
+	rs, err := f.card.Run(context.Background(), images, ETChecks(Layout{Harts: 2}), filepath.Join(f.dir, "out"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -236,7 +241,7 @@ func TestRunFailsWhenTheCoresDoNotStart(t *testing.T) {
 	f := newCard(t, "5", answers)
 	f.card.Timeout = 20 * time.Second
 	start := time.Now()
-	_, err := f.card.Run(context.Background(), images, Checks(Layout{}), filepath.Join(f.dir, "out"), nil)
+	_, err := f.card.Run(context.Background(), images, ETChecks(Layout{}), filepath.Join(f.dir, "out"), nil)
 	if err == nil || !strings.Contains(err.Error(), "et-maxion: status=5") {
 		t.Fatalf("%v", err)
 	}
@@ -252,7 +257,7 @@ func TestBusyCardIsLeftAlone(t *testing.T) {
 	busy := exec.Command("sleep", "3141")
 	busy.Start()
 	defer busy.Process.Kill()
-	_, err := f.card.Run(context.Background(), images, Checks(Layout{}), filepath.Join(f.dir, "out"), nil)
+	_, err := f.card.Run(context.Background(), images, ETChecks(Layout{}), filepath.Join(f.dir, "out"), nil)
 	if err == nil || !strings.Contains(err.Error(), "the card is busy: ") || !strings.Contains(err.Error(), "sleep 3141") {
 		t.Fatalf("%v", err)
 	}
@@ -268,7 +273,7 @@ func TestPattern(t *testing.T) {
 }
 
 func TestSelect(t *testing.T) {
-	all := Checks(Layout{Harts: 4})
+	all := ETChecks(Layout{Harts: 4})
 	r, err := Select(all, []string{"smp", "boot", "rtc"})
 	if err != nil || len(r) != 3 || r[0].Name != "boot" || r[1].Name != "smp" || r[2].Name != "rtc" {
 		t.Errorf("%v %v", r, err)
@@ -276,7 +281,7 @@ func TestSelect(t *testing.T) {
 	if _, err := Select(all, []string{"mxp"}); err == nil {
 		t.Error("selected mxp")
 	}
-	for _, c := range Checks(Layout{}) {
+	for _, c := range ETChecks(Layout{}) {
 		if c.Name == "smp" {
 			t.Error("smp check on one hart")
 		}
@@ -337,8 +342,41 @@ func TestCorruptStagingIsNotBooted(t *testing.T) {
 
 func TestBenchChecks(t *testing.T) {
 	bs, _ := bench.Select([]string{"awkint"})
-	cs := Bench(Layout{}, bs)
+	cs := Bench(bs)
 	if len(cs) != 2 || cs[0].Name != "boot" || cs[1].Name != "bench" || cs[1].Script == nil {
 		t.Fatalf("%+v", cs)
+	}
+}
+
+func TestBasicChecksAssumeNothingOfTheKernel(t *testing.T) {
+	// not 9maxion: no Sv48, kernel address, clock or SoC in its boot
+	other := "OpenSBI v1.4\r\nbootargs is (tcp, tls, il, local!device)[]\r\n"
+	f := newCardBoot(t, "0", answers, other)
+	rs, err := f.card.Run(context.Background(), images, BasicChecks(), filepath.Join(f.dir, "out"), nil)
+	if err != nil || names(rs) != "boot:ok" {
+		t.Errorf("basic: %s: %v", names(rs), err)
+	}
+	f = newCardBoot(t, "0", answers, other)
+	rs, err = f.card.Run(context.Background(), images, ETChecks(Layout{}), filepath.Join(f.dir, "out"), nil)
+	if err != nil || len(rs) == 0 || rs[0].Name != "boot" || rs[0].Err == nil {
+		t.Errorf("et: %s: %v", names(rs), err)
+	}
+}
+
+func TestChecksFor(t *testing.T) {
+	l := Layout{Harts: 4}
+	basic, err := ChecksFor(l, ProfileBasic)
+	if err != nil || len(basic) != 1 || basic[0].Name != "boot" {
+		t.Fatalf("basic: %+v %v", basic, err)
+	}
+	et, err := ChecksFor(l, ProfileET)
+	if err != nil || len(et) <= len(basic) || et[0].Name != "boot" {
+		t.Fatalf("et: %d checks, %v", len(et), err)
+	}
+	if et[0].Doc == basic[0].Doc {
+		t.Error("the et boot check is the basic one")
+	}
+	if _, err := ChecksFor(l, "all"); err == nil || !strings.Contains(err.Error(), "no etsoc1 check profile all") {
+		t.Errorf("%v", err)
 	}
 }

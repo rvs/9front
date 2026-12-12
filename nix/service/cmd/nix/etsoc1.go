@@ -17,8 +17,8 @@ import (
 
 // runETSoC1 is `nix etsoc1 -firmware fw_jump.bin [flags] kernel
 // [check ...]`: it boots kernel, a 9maxion, on the Maxion cores of an
-// ET-SoC-1 card and runs the checks, all of them if none are named, on
-// its console in one boot.  It exits 1 if a check fails.
+// ET-SoC-1 card and runs the checks of a profile, all of them if none
+// are named, on its console in one boot.  It exits 1 if a check fails.
 func runETSoC1(args []string) error {
 	fl := flag.NewFlagSet("etsoc1", flag.ExitOnError)
 	host := fl.String("host", "root@esperanto-soc5", "ssh destination of the card's host, which runs et-maxion")
@@ -33,15 +33,19 @@ func runETSoC1(args []string) error {
 	timeout := fl.Duration("timeout", 2*time.Minute, "bound on each wait for the console")
 	keep := fl.Bool("keep", false, "leave 9front running instead of stopping the Maxion")
 	guard := fl.String("guard", "", "sh command that must succeed before the card is used")
-	list := fl.Bool("list", false, "list the checks and what they show")
+	profile := fl.String("profile", etsoc1.ProfileBasic, "checks to run: basic (the kernel boots to the shell) or et (what the Maxion port must do)")
+	list := fl.Bool("list", false, "list the profile's checks and what they show")
 	benchOut := fl.String("bench", "", "run the benchmarks named instead of the checks, all if none are, and write the results to `file`.json")
 	fl.Usage = func() {
-		fmt.Fprintf(os.Stderr, "usage: nix etsoc1 -firmware fw_jump.bin [flags] kernel [check ...]\n       nix etsoc1 -list\n")
+		fmt.Fprintf(os.Stderr, "usage: nix etsoc1 -firmware fw_jump.bin [flags] kernel [check ...]\n       nix etsoc1 -list [-profile et]\n")
 		fl.PrintDefaults()
 	}
 	fl.Parse(args)
 	layout := etsoc1.Layout{All: *all, Harts: *harts, BootArgs: *bootargs}
-	checks := etsoc1.Checks(layout)
+	checks, err := etsoc1.ChecksFor(layout, *profile)
+	if err != nil {
+		return err
+	}
 	if *list {
 		for _, c := range checks {
 			fmt.Printf("%s\t%s\n", c.Name, c.Doc)
@@ -52,14 +56,19 @@ func runETSoC1(args []string) error {
 		fl.Usage()
 		os.Exit(2)
 	}
+	if *benchOut == "" {
+		fmt.Printf("check profile: %s\n", *profile)
+	}
 	var bs []bench.Bench
 	var lines *bench.Lines
-	var err error
 	if *benchOut != "" {
+		if *profile != etsoc1.ProfileBasic {
+			return fmt.Errorf("-bench boots with the basic profile's check, not %s", *profile)
+		}
 		if bs, err = bench.Select(fl.Args()[1:]); err != nil {
 			return err
 		}
-		checks, lines = etsoc1.Bench(layout, bs), bench.NewLines()
+		checks, lines = etsoc1.Bench(bs), bench.NewLines()
 	} else if checks, err = etsoc1.Select(checks, fl.Args()[1:]); err != nil {
 		return err
 	}

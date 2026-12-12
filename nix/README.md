@@ -105,9 +105,9 @@ is nothing to test, the lab says so in a reply.
   - `nix qemutest [-o dir] [-j n] kernel [test ...]`: the checkout's
     `.github/ci/qemutest.sh` on its `.github/ci/qemutest/*.t` (see
     below).
-  - `nix etsoc1 -firmware fw_jump.bin kernel [check ...]`: boots
-    9maxion on an ET-SoC-1 card's Maxion cores and tests it on its
-    console (see below).
+  - `nix etsoc1 -firmware fw_jump.bin [-profile et] kernel [check
+    ...]`: boots 9maxion on an ET-SoC-1 card's Maxion cores and tests
+    it on its console (see below).
   - `nix etsoc1 -bench out.json ...` and `nix boot -userland
     ... -sha ... -bench out.json kernel`: benchmarks on the Maxion and
     the BeagleV-Fire; `nix bench -compare a.json b.json` compares
@@ -154,6 +154,7 @@ plugged into (the Maxion's console, `/dev/ttyUSB3`, and the service
 processor's, `/dev/ttyUSB1`, which is only logged):
 
     nix etsoc1 -firmware fw_jump.bin riscv64/9maxion
+    nix etsoc1 -profile et -firmware fw_jump.bin riscv64/9maxion
 
 It generates the device tree (the GiB at 0x8600000000, or with `-all`
 all 32 GiB but the firmware's; `-harts`, `-bootargs`) and compiles it
@@ -163,13 +164,19 @@ OpenSBI's `fw_jump.bin` (`-firmware`, required), the kernel, the tree
 and a zeroed configuration page in a temporary directory, checks their
 sha256 there and runs `et-maxion boot`, which stops the cores, writes
 the images into the card's DRAM and starts them.  The console, opened
-exclusively before the boot, gets the checks (`nix etsoc1 -list`):
-the boot and harts, `cputype` on each hart, the device tree, the
-clock, memory, `regs` from qemutest (a process's sstatus stays the
-kernel's), a long typed line, `smp`, `forkwake` (wired forks on every
-hart at once take less than ten times as long as on one) and `fpswitch`
-from qemutest's tests.  They share one boot, run in order and stop
-at the first failure.  Typing is one byte every `-type-delay` (30 ms):
+exclusively before the boot, gets the checks of a profile
+(`-profile`).  The default, `basic`, is one check, `boot`: OpenSBI
+starts the kernel, bootrc prompts and `!rc` starts the shell.  It
+assumes nothing of the kernel, so any 9front kernel for the card can
+pass it.  The `et` profile is what the Maxion port must do
+(`nix etsoc1 -list -profile et`): the boot (Sv48, the kernel at
+0x8600000000, 1000 MHz cores, every hart online) and harts, `cputype`
+on each hart, the device tree, the clock, memory, `regs` from
+qemutest (a process's sstatus stays the kernel's), a long typed line,
+`smp`, `forkwake` (wired forks on every hart at once take less than
+ten times as long as on one) and `fpswitch` from qemutest's tests.
+The checks share one boot, run in order and stop at the first
+failure.  Typing is one byte every `-type-delay` (30 ms):
 the polled console loses faster input.  At the end the Maxion is
 stopped (`-keep` leaves 9front running).  Logs go to `etsoc1.out/`:
 `console.log`, `sp.log`, `et-maxion.log` and the `maxion.dts` booted.
