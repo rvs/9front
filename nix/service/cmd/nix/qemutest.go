@@ -13,9 +13,11 @@ import (
 	"bvflab/internal/qemutest"
 )
 
-// runQemuTest is the CI's qemutest.sh: `nix qemutest [-o dir]
-// [-j n] [-list] kernel [test ...]` boots a riscv64 kernel in QEMU once
-// per test and drives its console.  It exits 1 if any test fails.
+// runQemuTest is the CI's qemutest.sh, of the checkout that holds the
+// current directory: `nix qemutest [-o dir] [-j n] [-list] kernel
+// [test ...]` boots a riscv64 kernel in QEMU once per test fragment in
+// its .github/ci/qemutest and drives its console.  It exits 1 if any
+// test fails.
 func runQemuTest(args []string) error {
 	fl := flag.NewFlagSet("qemutest", flag.ExitOnError)
 	out := fl.String("o", "qemutest.out", "directory for the logs, one NAME.log per test")
@@ -26,8 +28,20 @@ func runQemuTest(args []string) error {
 		fl.PrintDefaults()
 	}
 	fl.Parse(args)
+	top, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	repo, err := qemutest.Checkout(top, ".github/ci/qemutest.sh")
+	if err != nil {
+		return err
+	}
 	if *list {
-		for _, t := range qemutest.Tests {
+		tests, err := qemutest.Tests(repo)
+		if err != nil {
+			return err
+		}
+		for _, t := range tests {
 			fmt.Printf("%s\t%s\n", t.Name, t.Doc)
 		}
 		return nil
@@ -43,18 +57,18 @@ func runQemuTest(args []string) error {
 	if _, err := os.Stat(kernel); err != nil {
 		return err
 	}
-	var names []string
-	for _, n := range fl.Args()[1:] {
-		names = append(names, strings.TrimSuffix(n, ".t"))
+	tests, err := qemutest.Select(repo, kernel, fl.Args()[1:])
+	if err != nil {
+		return err
 	}
-	tests, err := qemutest.Select(kernel, names)
+	outdir, err := filepath.Abs(*out)
 	if err != nil {
 		return err
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	pass, failed := 0, []string(nil)
-	qemutest.RunAll(ctx, tests, kernel, *out, *jobs, func(r qemutest.Result) {
+	qemutest.RunAll(ctx, repo, kernel, outdir, tests, *jobs, func(r qemutest.Result) {
 		if r.Err == nil {
 			fmt.Printf("PASS %s\n", r.Name)
 			pass++

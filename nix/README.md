@@ -99,12 +99,12 @@ is nothing to test, the lab says so in a reply.
   - `nix 9p dir`: the 9P file server for the board's root
     (`internal/rootfs` on `internal/ninep`, a copy of hugelgupf/p9 with
     plain 9P2000 added; see NOTICE.md).
-  - `nix qemu [-riscv64 ...]`: the CI's `.github/ci/qemu`
-    launcher, run at the top of a checkout with binaries in it; same
-    flags and environment.  The CI's `cpu.nvram` is generated
-    (`internal/nvram`), not read from the checkout.
-  - `nix qemutest [-o dir] [-j n] kernel [test ...]`: the CI's
-    `qemutest.sh`, with the tests in Go (see below).
+  - `nix qemu [-riscv64 ...]`: the `.github/ci/qemu` launcher of the
+    checkout you are in, with the same flags and environment (see
+    below).
+  - `nix qemutest [-o dir] [-j n] kernel [test ...]`: the checkout's
+    `.github/ci/qemutest.sh` on its `.github/ci/qemutest/*.t` (see
+    below).
   - `nix etsoc1 -firmware fw_jump.bin kernel [check ...]`: boots
     9maxion on an ET-SoC-1 card's Maxion cores and tests it on its
     console (see below).
@@ -123,40 +123,28 @@ the binary as `/usr/local/bin/nix` on aifoundry1.
 
 ## QEMU
 
-`internal/qemu` turns a `Machine` (architecture, kernel, memory, harts,
-board, CPU, command line, 9P root, nvram, network, device tree, load
-address, display) into a QEMU command line and the files it names,
-without running anything, so tests pin both.  `Launch` maps the
-launcher's flags onto a `Machine`; hardware acceleration is used where
-a paused probe machine starts.
+The lab keeps no copy of the CI's QEMU launcher or tests: `nix qemu` and
+`nix qemutest` run the ones in the checkout that holds the current
+directory (the nearest one above it with `.github/ci/qemu` or
+`.github/ci/qemutest.sh`), so a checkout is tested by its own files.
 
-`internal/qemutest` holds the riscv64 kernel tests, one `Test` each:
+`nix qemu` becomes `.github/ci/qemu` with its flags and environment
+(`ROOT`, `KERNEL`, `MEM`, `SMP`, `SERIAL`, `SERVICE`), and exits with
+QEMU's status.  It boots the binaries at the top of the checkout, with
+the checkout's `.github/ci/cpu.nvram`.
 
-    {
-        Name:  "aiasense",
-        Doc:   "APLIC source modes come from the DT's interrupt flags",
-        Board: "virt,aia=aplic-imsic",
-        DTS: Within("serial@10000000 {", "};",
-            Replace("interrupts = <0x0a 0x04>;", "interrupts = <0x0a 0x01>;")),
-        Script: func(c *C) {
-            c.Want("aplic: src 10 for eia32: cfg 4 ")
-        },
-    },
-
-`DTS` edits the source of QEMU's own device tree (dumped with
-`dumpdtb`, through `dtc`); `Script` drives the console with `Want`,
-`WantNot`, `RC` (to the ramdisk shell), `Run`, `Has` and `Lacks`, and
-stops at the first failure, as `t.Fatal` does; a panic fails any wait
-but one for it.  Run them with `nix qemutest kernel` (logs in
-`qemutest.out/NAME.log`) or as Go tests:
-
-    go test ./internal/qemutest -kernel /path/to/9rva23 -run 'Kernel/virt$' -v
-
-With no tests named, the ones for the kernel's file name run: those
-under `rva20/` for 9rva20, `maxion/` for 9maxion (`maxion/cpuwait`
-for 9maxioncpuwait), and the top ones for 9rva23 or any other name.  They need
-`qemu-system-riscv64` and, for device tree edits, `dtc`; `handoff` needs
-the `opensbi` package's firmware.
+`nix qemutest kernel [test ...]` runs `.github/ci/qemutest.sh` on each
+test of the checkout's `.github/ci/qemutest`: the `.t` fragments, named
+without the suffix, such as `virt` or `maxion/banks`.  With none named,
+the ones for the kernel's file name run: those under `rva20/` for
+9rva20, `maxion/` for 9maxion (`maxion/cpuwait` for 9maxioncpuwait), and
+the top ones for 9rva23 or any other name.  `nix qemutest -list` lists
+the tests with the comment at the top of each.  Each test is its own
+`qemutest.sh` run, `-j n` of them at once, with its logs in
+`qemutest.out/NAME.log` (`-o dir`), and an interrupt stops them and
+their QEMUs.  The tests need `qemu-system-riscv64`, `expect` and, for
+device tree edits, `dtc`; `handoff` needs the `opensbi` package's
+firmware.
 
 ## ET-SoC-1
 

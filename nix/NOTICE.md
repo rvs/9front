@@ -38,35 +38,19 @@ in a `bvf-lab:` comment, and this list summarises them.
   error form by the dialect `Tversion` chose, share attach and remove
   with it, and clamp reads to the I/O unit.
 
-## service/internal/qemu: the QEMU launcher, from rvs/p9cloud
+## service/internal/qemutest: from 9front's CI
 
-- Upstream: https://github.com/rvs/p9cloud, `src/boot`, at commit
-  `5949b011e399588226ddf35b74a08fbe3b3d19a3` (2026-11-19), a Go port of
-  9front's `.github/ci/qemu` launcher.
-- License: Apache License 2.0 (the full text is in
-  `service/internal/ninep/LICENSE`).
-- Copied: `accel.go` (the accelerator choice); `launch_test.go` and
-  `fuzz_test.go` come from `plan_test.go` and `fuzz_test.go`.
-- Changes: package `main` became package `qemu`; the launcher's single
-  `plan` function was split into `Launch` (the launcher's flags and
-  environment, into a `Machine`) and `Machine.Plan` (a `Machine` into
-  a command line), which also takes a device tree, a load address,
-  `-nodefaults` and extra arguments; generated files (the nvram, the
-  arm64 `plan9.ini`) go in a work directory instead of the checkout;
-  the tests were adapted to that; messages lost the `boot/qemu: `
-  prefix.  The command-line probe and run code (`run.go`) and the rest
-  are rewritten.
-
-## service/internal/qemutest and nvram: from 9front's CI
-
-- The tests in `service/internal/qemutest/tests.go` are translations
-  of 9front's `.github/ci/qemutest/*.t` (branch `et` of
-  aifoundry-org/9front at `ee99d634`; `longline` and `maxion/*` from
-  the Maxion port's branch on top of it, at `dd101de17`): the same machines, device tree
-  edits (checked byte for byte against the sed and awk originals) and
-  console scripts, in Go.  The console helpers follow
-  `.github/ci/qemutest.exp`.  `internal/nvram`'s `CI` reproduces
-  `.github/ci/cpu.nvram`.
+- The package runs 9front's own `.github/ci/qemutest.sh` and
+  `.github/ci/qemutest/*.t`, and the `nix qemu` command its
+  `.github/ci/qemu`: it has no copy of them.  Its console helpers
+  (`helpers.go`), which the ET-SoC-1 checks reuse, are Go translations
+  of commands in those fragments.
+- The fragments `forkwake`, `regs` and `maxion/cpuwait`, which the
+  `et` checkout lacked, come from the lab's former Go tests.  Those
+  were translations of 9front's `.github/ci/qemutest/*.t` (branch `et`
+  of aifoundry-org/9front at `ee99d634`; `longline` and `maxion/*` from
+  the Maxion port's branch on top of it, at `dd101de17`): the same
+  machines, device tree edits and console scripts.
 - 9front is under the MIT license (`lib/legal/mit` in 9front:
   Copyright © 2021 Plan 9 Foundation, Copyright © 20XX 9front authors).
 
@@ -78,5 +62,6 @@ in a `bvf-lab:` comment, and this list summarises them.
   et-platform/device-bootloaders (`src/Maxion/opensbi`), under the
   Apache License 2.0 (SPDX header kept in the file).  bvf-lab fills in
   the memory nodes and the boot arguments.
-- The checks reuse qemutest's translations of 9front's
-  `.github/ci/qemutest/maxion/*.t` and `longline.t` (above).
+- The checks reuse the console helpers of `service/internal/qemutest`,
+  translations of commands in 9front's `.github/ci/qemutest/maxion/*.t`
+  and `longline.t` (above).

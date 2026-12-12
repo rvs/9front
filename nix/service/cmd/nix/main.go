@@ -17,10 +17,10 @@
 // key; agent runs next to the board and remote is the forced command
 // through which the controller reaches it.  With agent set in the
 // configuration, boot and serve use the board through the agent.  9p
-// serves the board's root; qemu boots a checkout as the CI's launcher,
-// qemutest runs the kernel tests in QEMU that the CI's qemutest.sh
-// ran, and etsoc1 boots 9maxion on an ET-SoC-1 card's Maxion cores and
-// tests it there.
+// serves the board's root; qemu and qemutest run the CI's launcher and
+// kernel tests in QEMU, .github/ci/qemu and qemutest.sh, of the
+// checkout they are in, and etsoc1 boots 9maxion on an ET-SoC-1 card's
+// Maxion cores and tests it there.
 package main
 
 import (
