@@ -130,7 +130,7 @@ func boot(args []string) error {
 		for i, l := range r.Lines {
 			lines[i] = bench.Line{At: l.At, Text: l.Text}
 		}
-		return saveBench(lines, bs, "bvf", fs.Arg(0), *benchOut)
+		return bench.Save(os.Stdout, lines, bs, "bvf", fs.Arg(0), *benchOut)
 	}
 	return nil
 }

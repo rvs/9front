@@ -10,8 +10,6 @@
 //	nix 9p [-listen addr] [-v] dir
 //	nix qemu [-386 | -amd64 | -arm64 | -riscv64] [flags]
 //	nix qemutest [-o dir] [-j n] kernel [test ...]
-//	nix etsoc1 -firmware fw_jump.bin [flags] kernel [check ...]
-//	nix bench -list | -script | -show a.json | -compare a.json b.json
 //
 // serve and plan run on the controller, which holds the GitHub App's
 // key; agent runs next to the board and remote is the forced command
@@ -19,8 +17,12 @@
 // configuration, boot and serve use the board through the agent.  9p
 // serves the board's root; qemu and qemutest run the CI's launcher and
 // kernel tests in QEMU, .github/ci/qemu and qemutest.sh, of the
-// checkout they are in, and etsoc1 boots 9maxion on an ET-SoC-1 card's
-// Maxion cores and tests it there.
+// checkout they are in.
+//
+// The module's other programs, in cmd, are etsoc1, which boots
+// 9maxion on an ET-SoC-1 card's Maxion cores and tests it there, and
+// bench, which compares the results of the benchmarks that etsoc1
+// -bench and nix boot -bench run.
 package main
 
 import (
@@ -50,10 +52,6 @@ func main() {
 		err = runQemu(os.Args[2:])
 	case "qemutest":
 		err = runQemuTest(os.Args[2:])
-	case "bench":
-		err = runBench(os.Args[2:])
-	case "etsoc1":
-		err = runETSoC1(os.Args[2:])
 	default:
 		usage()
 	}
@@ -64,6 +62,6 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintf(os.Stderr, "usage: nix boot|serve|plan|agent|remote|9p|qemu|qemutest|etsoc1|bench [flags] ...\n")
+	fmt.Fprintf(os.Stderr, "usage: nix boot|serve|plan|agent|remote|9p|qemu|qemutest [flags] ...\n")
 	os.Exit(2)
 }

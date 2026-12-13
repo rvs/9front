@@ -1,3 +1,15 @@
+// Etsoc1 boots 9maxion on the Maxion cores of an Esperanto ET-SoC-1
+// PCIe card, from the machine the card's UARTs are plugged into, and
+// tests it or measures it there:
+//
+//	etsoc1 -firmware fw_jump.bin [flags] kernel [check ...]
+//	etsoc1 -list [-profile et]
+//	etsoc1 -firmware fw_jump.bin -bench out.json [flags] kernel [bench ...]
+//
+// It runs the checks of a profile, all of them if none are named, on
+// the kernel's console in one boot, and exits 1 if a check fails.
+// With -bench it runs the benchmarks instead and writes their results,
+// which bench compares with another system's.
 package main
 
 import (
@@ -15,11 +27,14 @@ import (
 	"bvflab/internal/etsoc1"
 )
 
-// runETSoC1 is `nix etsoc1 -firmware fw_jump.bin [flags] kernel
-// [check ...]`: it boots kernel, a 9maxion, on the Maxion cores of an
-// ET-SoC-1 card and runs the checks of a profile, all of them if none
-// are named, on its console in one boot.  It exits 1 if a check fails.
-func runETSoC1(args []string) error {
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintf(os.Stderr, "etsoc1: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
 	fl := flag.NewFlagSet("etsoc1", flag.ExitOnError)
 	host := fl.String("host", "root@esperanto-soc5", "ssh destination of the card's host, which runs et-maxion")
 	console := fl.String("console", "/dev/ttyUSB3", "the Maxion's UART")
@@ -37,7 +52,7 @@ func runETSoC1(args []string) error {
 	list := fl.Bool("list", false, "list the profile's checks and what they show")
 	benchOut := fl.String("bench", "", "run the benchmarks named instead of the checks, all if none are, and write the results to `file`.json")
 	fl.Usage = func() {
-		fmt.Fprintf(os.Stderr, "usage: nix etsoc1 -firmware fw_jump.bin [flags] kernel [check ...]\n       nix etsoc1 -list [-profile et]\n")
+		fmt.Fprintf(os.Stderr, "usage: etsoc1 -firmware fw_jump.bin [flags] kernel [check ...]\n       etsoc1 -list [-profile et]\n")
 		fl.PrintDefaults()
 	}
 	fl.Parse(args)
@@ -127,7 +142,7 @@ func runETSoC1(args []string) error {
 		return err
 	}
 	if lines != nil && failed == nil {
-		return saveBench(lines.Lines(), bs, "maxion", fl.Arg(0), *benchOut)
+		return bench.Save(os.Stdout, lines.Lines(), bs, "maxion", fl.Arg(0), *benchOut)
 	}
 	if failed == nil {
 		fmt.Printf("%d passed\n", pass)

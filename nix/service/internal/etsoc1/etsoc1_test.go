@@ -205,7 +205,7 @@ func TestRunPasses(t *testing.T) {
 		t.Errorf("staging left %v", m)
 	}
 	log, _ := os.ReadFile(filepath.Join(out, "console.log"))
-	if !strings.Contains(string(log), "OpenSBI v1.9") || !strings.Contains(string(log), "[nix: fpswitch: PASS]") {
+	if !strings.Contains(string(log), "OpenSBI v1.9") || !strings.Contains(string(log), "[etsoc1: fpswitch: PASS]") {
 		t.Errorf("console log %q", log)
 	}
 	elog, _ := os.ReadFile(filepath.Join(out, "et-maxion.log"))

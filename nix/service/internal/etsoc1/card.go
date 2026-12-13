@@ -281,7 +281,7 @@ func (c *Card) Run(ctx context.Context, im Images, checks []Check, out string, r
 		r := Result{Name: ch.Name, Err: ErrNotRun}
 		if !failed {
 			r.Err = expect.Script(s, ch.Script)
-			fmt.Fprintf(clog, "\n[nix: %s: %s]\n", ch.Name, verdict(r.Err))
+			fmt.Fprintf(clog, "\n[etsoc1: %s: %s]\n", ch.Name, verdict(r.Err))
 			failed = r.Err != nil
 		}
 		if i == 0 {

@@ -84,7 +84,8 @@ is nothing to test, the lab says so in a reply.
 
 ## Layout
 
-- `service/`: the Go program `nix` (module `bvflab`).
+- `service/`: the Go module `bvflab`, with three programs: `nix`, the lab;
+  `etsoc1`, for the ET-SoC-1 card; and `bench`, for the benchmarks.
   - `nix serve`: the controller.
   - `nix plan`: lists what the controller would queue now; changes
     nothing.
@@ -103,13 +104,13 @@ is nothing to test, the lab says so in a reply.
   - `nix qemutest [-o dir] [-j n] kernel [test ...]`: the checkout's
     `.github/ci/qemutest.sh` on its `.github/ci/qemutest/*.t` (see
     below).
-  - `nix etsoc1 -firmware fw_jump.bin [-profile et] kernel [check
-    ...]`: boots 9maxion on an ET-SoC-1 card's Maxion cores and tests
-    it on its console (see below).
-  - `nix etsoc1 -bench out.json ...` and `nix boot -userland
-    ... -bench out.json kernel`: benchmarks on the Maxion and
-    the BeagleV-Fire; `nix bench -compare a.json b.json` compares
-    them (see below).
+  - `etsoc1 -firmware fw_jump.bin [-profile et] kernel [check ...]`
+    (`cmd/etsoc1`): boots 9maxion on an ET-SoC-1 card's Maxion cores
+    and tests it on its console (see below).
+  - `etsoc1 -bench out.json ...` and `nix boot -userland ... -bench
+    out.json kernel`: benchmarks on the Maxion and the BeagleV-Fire;
+    `bench -compare a.json b.json` (`cmd/bench`) compares them (see
+    below).
 - `setup/controller/`: setup of the controller (`install.sh`, as root;
   it prints the key that the agent's setup takes).
 - `setup/host/`: setup of aifoundry1 (`install.sh key`, as root).
@@ -127,7 +128,10 @@ its key on aifoundry1:
     ssh-keyscan -t ed25519 10.45.0.60 >/etc/bvf-lab/board_known_hosts
 
 Build: `cd service && CGO_ENABLED=0 go build ./cmd/nix`, then install
-the binary as `/usr/local/bin/nix` on aifoundry1.
+the binary as `/usr/local/bin/nix` on aifoundry1.  `go build
+./cmd/etsoc1` and `go build ./cmd/bench` make the other two, which are
+not installed there: they run where the card is, and where the results
+are.
 
 An agent's `/etc/bvf-lab/config.json` from before the CI packed the
 root names a `userland_source`, now an unknown setting that stops the
@@ -166,8 +170,8 @@ ET-SoC-1 PCIe card and tests it, from the machine its UARTs are
 plugged into (the Maxion's console, `/dev/ttyUSB3`, and the service
 processor's, `/dev/ttyUSB1`, which is only logged):
 
-    nix etsoc1 -firmware fw_jump.bin riscv64/9maxion
-    nix etsoc1 -profile et -firmware fw_jump.bin riscv64/9maxion
+    etsoc1 -firmware fw_jump.bin riscv64/9maxion
+    etsoc1 -profile et -firmware fw_jump.bin riscv64/9maxion
 
 It generates the device tree (the GiB at 0x8600000000, or with `-all`
 all 32 GiB but the firmware's; `-harts`, `-bootargs`) and compiles it
@@ -182,7 +186,7 @@ exclusively before the boot, gets the checks of a profile
 starts the kernel, bootrc prompts and `!rc` starts the shell.  It
 assumes nothing of the kernel, so any 9front kernel for the card can
 pass it.  The `et` profile is what the Maxion port must do
-(`nix etsoc1 -list -profile et`): the boot (Sv48, the kernel at
+(`etsoc1 -list -profile et`): the boot (Sv48, the kernel at
 0x8600000000, 1000 MHz cores, every hart online) and harts, `cputype`
 on each hart, the device tree, the clock, memory, `regs` from
 qemutest (a process's sstatus stays the kernel's), a long typed line,
@@ -200,10 +204,10 @@ The QEMU side of the Maxion is `nix qemutest riscv64/9maxion`.
 ## Benchmarks
 
 `internal/bench` compares cores: the Maxion's against the BeagleV-Fire's
-U54s.  The benchmarks (`nix bench -list`) use only what a 9front
+U54s.  The benchmarks (`bench -list`) use only what a 9front
 kernel's RAM disk has (awk, dd, rc), so they run at the Maxion's
 console right after boot and, on the BeagleV-Fire, as the test of a
-userland job.  They are an rc script (`nix bench -script`):
+userland job.  They are an rc script (`bench -script`):
 
 - awk loops of integer and floating point arithmetic, awk doubling and
   comparing 16 MiB strings (malloc, memmove, memcmp), dd from
@@ -225,9 +229,9 @@ The run writes the results as JSON and prints them: seconds, the
 host's seconds, the rate (work of all copies per second) and, on all
 harts, the scaling (how many harts' worth of work got done):
 
-    nix etsoc1 -firmware fw_jump.bin -bench maxion.json riscv64/9maxion
+    etsoc1 -firmware fw_jump.bin -bench maxion.json riscv64/9maxion
     nix boot -userland root-riscv64.tar.gz -bench bvf.json 9bvf
-    nix bench -compare maxion.json bvf.json
+    bench -compare maxion.json bvf.json
 
 The comparison gives how many times faster the first is, and that per
 hart and clock cycle, using the MHz in `/dev/cputype` (rva23 kernels
