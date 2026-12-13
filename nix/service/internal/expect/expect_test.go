@@ -42,6 +42,23 @@ func TestWant(t *testing.T) {
 	}
 }
 
+func TestWantRe(t *testing.T) {
+	s, _ := session(t, "boot", "ing\r\nbootargs", "tm 1 cm 2\r\n is (tcp)[]\r\n")
+	re := regexp.MustCompile(`bootargs(?s:.*?) is \(`)
+	if before, err := s.WantRe(re); err != nil || before != "booting\r\n" {
+		t.Errorf("%q %v", before, err)
+	}
+	if before, err := s.Want("[]"); err != nil || before != "tcp)" {
+		t.Errorf("%q %v", before, err)
+	}
+	s, _ = session(t, "panic: fault\r\nbootargs is (")
+	_, err := s.WantRe(re)
+	var e *Error
+	if !errors.As(err, &e) || e.Reason != "unexpected" || e.Want != re.String() {
+		t.Errorf("%v", err)
+	}
+}
+
 func TestWantFails(t *testing.T) {
 	for _, tt := range []struct {
 		chunks []string

@@ -92,6 +92,25 @@ func (e *Error) Error() string {
 // Want waits for str and returns what was printed before it.  What it
 // returns and str itself are consumed.
 func (s *Session) Want(str string) (string, error) {
+	return s.wait(str, func(b []byte) (int, int) {
+		i := bytes.Index(b, []byte(str))
+		return i, i + len(str)
+	})
+}
+
+// WantRe is Want for the first match of re.
+func (s *Session) WantRe(re *regexp.Regexp) (string, error) {
+	return s.wait(re.String(), func(b []byte) (int, int) {
+		if m := re.FindIndex(b); m != nil {
+			return m[0], m[1]
+		}
+		return -1, -1
+	})
+}
+
+// wait is Want for what find finds in the console's output, as the
+// bounds of the match or -1 if there is none yet.
+func (s *Session) wait(what string, find func([]byte) (int, int)) (string, error) {
 	d := s.Timeout
 	if d == 0 {
 		d = 60 * time.Second
@@ -100,17 +119,17 @@ func (s *Session) Want(str string) (string, error) {
 	defer timer.Stop()
 	for {
 		// Which comes first decides, not which read brought it.
-		i := bytes.Index(s.buf, []byte(str))
+		i, j := find(s.buf)
 		if m := s.failure(); m != nil && (i < 0 || m[0] < i) {
-			return "", &Error{Want: str, Reason: "unexpected", Text: strings.TrimRight(string(s.buf[m[0]:m[1]]), "\r\n")}
+			return "", &Error{Want: what, Reason: "unexpected", Text: strings.TrimRight(string(s.buf[m[0]:m[1]]), "\r\n")}
 		}
 		if i >= 0 {
 			before := string(s.buf[:i])
-			s.buf = s.buf[i+len(str):]
+			s.buf = s.buf[j:]
 			return before, nil
 		}
 		if s.eof {
-			return "", &Error{Want: str, Reason: "eof", Text: lastLine(s.buf)}
+			return "", &Error{Want: what, Reason: "eof", Text: lastLine(s.buf)}
 		}
 		select {
 		case b, ok := <-s.in:
@@ -123,7 +142,7 @@ func (s *Session) Want(str string) (string, error) {
 			}
 			s.buf = append(s.buf, b...)
 		case <-timer.C:
-			return "", &Error{Want: str, Reason: "timeout"}
+			return "", &Error{Want: what, Reason: "timeout"}
 		}
 	}
 }

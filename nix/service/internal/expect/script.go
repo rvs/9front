@@ -3,6 +3,7 @@ package expect
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -92,10 +93,22 @@ func (c *C) Send(s string) {
 	c.check(c.s.Send(s))
 }
 
+// WantRe is Want for the first match of re.
+func (c *C) WantRe(re *regexp.Regexp) string {
+	c.tb.Helper()
+	before, err := c.s.WantRe(re)
+	c.check(err)
+	return before
+}
+
+// bootprompt is the bootargs prompt.  A hart that prints at the same
+// time can put a line of its own inside it.
+var bootprompt = regexp.MustCompile(`bootargs(?s:.{0,80}?) is \(`)
+
 // RC answers the bootargs prompt with the ramdisk shell.
 func (c *C) RC() {
 	c.tb.Helper()
-	c.Want("bootargs is")
+	c.WantRe(bootprompt)
 	c.Send("!rc\r")
 	c.Want("% ")
 }

@@ -44,6 +44,14 @@ func answer(line string) string {
 	return "END\r\n"
 }
 
+// Another hart's print can land inside the prompt.
+func TestRCToleratesALineInsideThePrompt(t *testing.T) {
+	s := shell(t, "meminit done\r\nbootargstm 0x932372 cm 0x19579e\r\n is (tcp, tls, il, local!device)[]\r\n", answer)
+	if err := Script(s, func(c *C) { c.RC() }); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestScriptPasses(t *testing.T) {
 	s := shell(t, "maxion: Sv48 active\r\nbootargs is (tcp)[]\r\n", answer)
 	var out string
