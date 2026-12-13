@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,26 +13,22 @@ import (
 )
 
 // Roots builds the root file system that a userland job's kernel
-// mounts, from the job's commit and userland tarball.
+// mounts, from the job's tarball.
 type Roots interface {
-	// Prepare builds job id's root from commit sha and the userland
-	// tarball; the system runs script, a file, if not empty, instead
+	// Prepare builds job id's root from the userland tarball, a
+	// file; the system runs script, a file, if not empty, instead
 	// of the usual tests.
-	Prepare(ctx context.Context, id, sha, userland, script string) error
+	Prepare(ctx context.Context, id, userland, script string) error
 }
 
-// GitRoots builds each job's root in Dir from a checkout of the commit
-// with the userland tarball unpacked over it, the way the CI makes a
-// root, and points Link, which the file server serves, at it.  Only
-// the latest root is kept.
-type GitRoots struct {
-	Source string // repository URL; the commit is fetched from it anonymously
-	Mirror string // bare repository caching fetched commits
-	Dir    string // holds one tree per job
-	Link   string // symlink to the current tree
-	Test   string // rc command line run by the booted system
-	Git    string // default "git"
-	Tar    string // default "tar"
+// TarRoots builds each job's root in Dir by unpacking the job's
+// tarball, the complete root that the CI made, and points Link, which
+// the file server serves, at it.  Only the latest root is kept.
+type TarRoots struct {
+	Dir  string // holds one tree per job
+	Link string // symlink to the current tree
+	Test string // rc command line run by the booted system
+	Tar  string // default "tar"
 }
 
 var reTest = regexp.MustCompile(`^[A-Za-z0-9/._ =-]+$`)
@@ -60,12 +55,6 @@ func Hook(nonce, test string) (string, error) {
 
 var reNonce = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
 
-func (g *GitRoots) cmd(ctx context.Context, name string, args ...string) *exec.Cmd {
-	c := exec.CommandContext(ctx, name, args...)
-	c.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "LC_ALL=C")
-	return c
-}
-
 func run(c *exec.Cmd) error {
 	var stderr bytes.Buffer
 	c.Stderr = &stderr
@@ -86,12 +75,9 @@ func lastLine(s string) string {
 // ScriptPath is where a job's test script goes in its root.
 const ScriptPath = "/rc/bin/bvf-lab-test"
 
-func (g *GitRoots) Prepare(ctx context.Context, id, sha, userland, script string) error {
+func (g *TarRoots) Prepare(ctx context.Context, id, userland, script string) error {
 	if err := checkID(id); err != nil {
 		return err
-	}
-	if !reSHA.MatchString(sha) {
-		return fmt.Errorf("bad commit %q", sha)
 	}
 	test := g.Test
 	if script != "" {
@@ -101,19 +87,6 @@ func (g *GitRoots) Prepare(ctx context.Context, id, sha, userland, script string
 	if err != nil {
 		return err
 	}
-	git, tar := cmp.Or(g.Git, "git"), cmp.Or(g.Tar, "tar")
-	gd := "--git-dir=" + g.Mirror
-	if _, err := os.Stat(g.Mirror); os.IsNotExist(err) {
-		if err := run(g.cmd(ctx, git, "init", "-q", "--bare", g.Mirror)); err != nil {
-			return err
-		}
-	}
-	if g.cmd(ctx, git, gd, "cat-file", "-e", sha+"^{commit}").Run() != nil {
-		if err := run(g.cmd(ctx, git, gd, "fetch", "-q", "--depth=1", g.Source, sha)); err != nil {
-			return fmt.Errorf("fetch %s from %s: %w", sha, g.Source, err)
-		}
-	}
-
 	tree := filepath.Join(g.Dir, id)
 	if err := os.RemoveAll(tree); err != nil {
 		return err
@@ -121,24 +94,9 @@ func (g *GitRoots) Prepare(ctx context.Context, id, sha, userland, script string
 	if err := os.MkdirAll(tree, 0755); err != nil {
 		return err
 	}
-	archive := g.cmd(ctx, git, gd, "archive", sha)
-	untar := g.cmd(ctx, tar, "-x", "-C", tree)
-	pr, pw := io.Pipe()
-	archive.Stdout, untar.Stdin = pw, pr
-	var aerr error
-	done := make(chan struct{})
-	go func() {
-		aerr = run(archive)
-		pw.CloseWithError(aerr)
-		close(done)
-	}()
-	uerr := run(untar)
-	pr.CloseWithError(io.ErrClosedPipe)
-	<-done
-	if aerr != nil || uerr != nil {
-		return fmt.Errorf("check out %s: %w", sha, cmp.Or(aerr, uerr))
-	}
-	if err := run(g.cmd(ctx, tar, "-x", "-z", "-f", userland, "-C", tree)); err != nil {
+	untar := exec.CommandContext(ctx, cmp.Or(g.Tar, "tar"), "-x", "-z", "-f", userland, "-C", tree)
+	untar.Env = append(os.Environ(), "LC_ALL=C")
+	if err := run(untar); err != nil {
 		return fmt.Errorf("unpack the userland: %w", err)
 	}
 	rc := filepath.Join(tree, "rc", "bin")

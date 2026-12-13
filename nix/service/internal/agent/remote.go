@@ -22,7 +22,7 @@ import (
 // is refused, not run:
 //
 //	submit id len sum	kernel on stdin; prints ok
-//	submit id sha len sum	a tar of kernel and userland.tar.gz on stdin; prints ok
+//	submit id userland len sum	a tar of kernel and userland.tar.gz, and maybe test.rc, on stdin; prints ok
 //	status id	prints the job's Status as JSON
 //	raw id		prints the job's console bytes
 //	cancel id	drops the job if still queued; prints ok
@@ -37,7 +37,7 @@ func Serve(s *Spool, cmdline string, stdin io.Reader, stdout io.Writer, now time
 	switch {
 	case verb == "health":
 		want = 1
-	case verb == "submit" && len(f) == 5:
+	case verb == "submit" && len(f) == 5 && f[2] == "userland":
 		want = 5
 	case verb == "submit":
 		want = 4
@@ -55,7 +55,6 @@ func Serve(s *Spool, cmdline string, stdin io.Reader, stdout io.Writer, now time
 		}
 		if userland {
 			sub, err = readSubmission(in)
-			sub.SHA = f[2]
 		} else {
 			sub.Kernel, err = io.ReadAll(in)
 		}

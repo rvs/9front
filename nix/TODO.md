@@ -62,3 +62,11 @@ to the lab host and what else runs there.
   lock" and the profile carries on; nothing the lab tests needs it.
   Keeping the two bits would need somewhere on the Linux file system to
   put them.
+- A job's root, about 150 MB, is held in memory whole: twice on the
+  controller (read from its file, then copied into the submission), and
+  on the agent while `nix remote` reads the submission, before it is
+  written to the spool.  Fine for one job at a time on a host with a
+  few hundred MB to spare.  To stream it, the controller reads the file
+  once to get the sum, which goes ahead of the data on the command line,
+  and again to send it; the agent writes the stream to the spool as it
+  arrives and unpacks the kernel from there.

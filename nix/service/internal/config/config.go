@@ -84,9 +84,8 @@ type Config struct {
 	Pass         []string `json:"pass"`
 	Fail         []string `json:"fail"`
 
-	// the agent's userland tests; without a source it runs none
-	UserlandSource   string   `json:"userland_source"`    // repository the commits are fetched from
-	UserlandDir      string   `json:"userland_dir"`       // mirror, roots and the served root link
+	// the agent's userland tests
+	UserlandDir      string   `json:"userland_dir"`       // roots and the served root link
 	UserlandBootArgs string   `json:"userland_boot_args"` // mount the served root
 	UserlandTest     string   `json:"userland_test"`      // rc command the booted system runs
 	UserlandTimeout  Duration `json:"userland_timeout"`
@@ -102,8 +101,8 @@ func defaults() Config {
 		Workflow:       "kernel.yml",
 		PrivateKey:     "/etc/bvf-lab/app.pem",
 		CheckName:      "BeagleV-Fire",
-		ArtifactPrefix: "9front-riscv64-",
-		Tarball:        "riscv64.tar.gz",
+		ArtifactPrefix: "root-riscv64-",
+		Tarball:        "root-riscv64.tar.gz",
 		AllowForks:     true,
 		MaxAge:         Duration(72 * time.Hour),
 		PollInterval:   Duration(time.Minute),
@@ -223,21 +222,16 @@ func parse(b []byte) (*Config, error) {
 	if c.userlandFail, err = compile("userland_fail", c.UserlandFail); err != nil {
 		return nil, err
 	}
-	if c.UserlandSource != "" {
-		ub := c.Board()
-		ub.BootArgs = c.UserlandBootArgs
-		if _, err := board.JobScript(ub, "check"); err != nil {
-			return nil, fmt.Errorf("config: userland_boot_args: %w", err)
-		}
-		if !strings.HasPrefix(c.UserlandSource, "https://") {
-			return nil, fmt.Errorf("config: userland_source %q is not https", c.UserlandSource)
-		}
-		if !filepath.IsAbs(c.UserlandDir) {
-			return nil, fmt.Errorf("config: userland_dir %q is not absolute", c.UserlandDir)
-		}
-		if c.UserlandTimeout.D() < 30*time.Second {
-			return nil, fmt.Errorf("config: userland_timeout %v is too short", c.UserlandTimeout.D())
-		}
+	ub := c.Board()
+	ub.BootArgs = c.UserlandBootArgs
+	if _, err := board.JobScript(ub, "check"); err != nil {
+		return nil, fmt.Errorf("config: userland_boot_args: %w", err)
+	}
+	if !filepath.IsAbs(c.UserlandDir) {
+		return nil, fmt.Errorf("config: userland_dir %q is not absolute", c.UserlandDir)
+	}
+	if c.UserlandTimeout.D() < 30*time.Second {
+		return nil, fmt.Errorf("config: userland_timeout %v is too short", c.UserlandTimeout.D())
 	}
 	return &c, nil
 }

@@ -7,37 +7,11 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 )
-
-// source makes a repository with one commit and returns its URL and
-// the commit.
-func source(t *testing.T, files map[string]string) (string, string) {
-	t.Helper()
-	dir := t.TempDir()
-	git := func(args ...string) string {
-		c := exec.Command("git", append([]string{"-C", dir}, args...)...)
-		c.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t", "GIT_CONFIG_GLOBAL=/dev/null")
-		out, err := c.CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %v: %v %s", args, err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	git("init", "-q")
-	git("config", "uploadpack.allowAnySHA1InWant", "true") // as GitHub allows
-	for n, b := range files {
-		os.MkdirAll(filepath.Dir(filepath.Join(dir, n)), 0755)
-		os.WriteFile(filepath.Join(dir, n), []byte(b), 0644)
-	}
-	git("add", "-A")
-	git("commit", "-q", "-m", "c")
-	return "file://" + dir, git("rev-parse", "HEAD")
-}
 
 func userland(t *testing.T, files map[string]string) string {
 	t.Helper()
@@ -55,21 +29,20 @@ func userland(t *testing.T, files map[string]string) string {
 	return p
 }
 
-func roots(t *testing.T, src string) *GitRoots {
+func roots(t *testing.T) *TarRoots {
 	d := t.TempDir()
-	return &GitRoots{Source: src, Mirror: filepath.Join(d, "mirror.git"), Dir: filepath.Join(d, "roots"),
-		Link: filepath.Join(d, "root"), Test: "/usr/glenda/bin/rc/smoke"}
+	return &TarRoots{Dir: filepath.Join(d, "roots"), Link: filepath.Join(d, "root"), Test: "/usr/glenda/bin/rc/smoke"}
 }
 
-func TestGitRootsBuildsTheCIRoot(t *testing.T) {
-	src, commit := source(t, map[string]string{
-		"rc/bin/termrc.local": "# the repo's own\n",
+func TestTarRootsUnpacksTheRoot(t *testing.T) {
+	g := roots(t)
+	ul := userland(t, map[string]string{
+		"rc/bin/termrc.local": "# the root's own\n",
 		"sys/include/libc.h":  "libc",
-		"riscv64/bin/rc":      "stale",
+		"riscv64/bin/rc":      "built",
+		"riscv64/9bvf":        "kernel",
 	})
-	g := roots(t, src)
-	ul := userland(t, map[string]string{"riscv64/bin/rc": "built", "riscv64/9bvf": "kernel"})
-	if err := g.Prepare(context.Background(), idA, commit, ul, ""); err != nil {
+	if err := g.Prepare(context.Background(), idA, ul, ""); err != nil {
 		t.Fatal(err)
 	}
 	read := func(p string) string {
@@ -80,10 +53,10 @@ func TestGitRootsBuildsTheCIRoot(t *testing.T) {
 		return string(b)
 	}
 	if read("sys/include/libc.h") != "libc" || read("riscv64/bin/rc") != "built" {
-		t.Error("not the checkout with the userland over it")
+		t.Error("not the tarball's files")
 	}
 	rc := read("rc/bin/termrc.local")
-	if !strings.HasPrefix(rc, "# the repo's own\n") || !strings.Contains(rc, "BVF-LAB-TESTS-PASS "+idA) ||
+	if !strings.HasPrefix(rc, "# the root's own\n") || !strings.Contains(rc, "BVF-LAB-TESTS-PASS "+idA) ||
 		!strings.Contains(rc, "if(/usr/glenda/bin/rc/smoke)") {
 		t.Errorf("termrc.local:\n%s", rc)
 	}
@@ -95,9 +68,8 @@ func TestGitRootsBuildsTheCIRoot(t *testing.T) {
 		t.Error("a script without one given")
 	}
 
-	// the next job replaces the root; a commit already fetched needs no source
-	g.Source = "file:///nonexistent"
-	if err := g.Prepare(context.Background(), idB, commit, ul, ""); err != nil {
+	// the next job replaces the root
+	if err := g.Prepare(context.Background(), idB, ul, ""); err != nil {
 		t.Fatal(err)
 	}
 	if ents, _ := os.ReadDir(g.Dir); len(ents) != 1 || ents[0].Name() != idB {
@@ -108,35 +80,45 @@ func TestGitRootsBuildsTheCIRoot(t *testing.T) {
 	}
 }
 
-func TestGitRootsFailures(t *testing.T) {
-	src, commit := source(t, map[string]string{"a": "a"})
+// A root with no termrc.local gets one with the hook in it.
+func TestTarRootsMakesTheHookFile(t *testing.T) {
+	g := roots(t)
+	if err := g.Prepare(context.Background(), idA, userland(t, map[string]string{"riscv64/bin/rc": "rc"}), ""); err != nil {
+		t.Fatal(err)
+	}
+	rc, err := os.ReadFile(filepath.Join(g.Link, "rc/bin/termrc.local"))
+	if err != nil || !strings.Contains(string(rc), "BVF-LAB-TESTS-PASS "+idA) {
+		t.Errorf("termrc.local: %q %v", rc, err)
+	}
+}
+
+func TestTarRootsFailures(t *testing.T) {
 	ul := userland(t, map[string]string{"riscv64/bin/rc": "rc"})
 	ctx := context.Background()
-	g := roots(t, src)
-	if err := g.Prepare(ctx, idA, strings.Repeat("0", 40), ul, ""); err == nil || !strings.Contains(err.Error(), "fetch") {
-		t.Errorf("unknown commit: %v", err)
-	}
+	g := roots(t)
 	bad := filepath.Join(t.TempDir(), "bad.tar.gz")
 	os.WriteFile(bad, []byte("not gzip"), 0644)
-	if err := g.Prepare(ctx, idA, commit, bad, ""); err == nil || !strings.Contains(err.Error(), "userland") {
+	if err := g.Prepare(ctx, idA, bad, ""); err == nil || !strings.Contains(err.Error(), "userland") {
 		t.Errorf("bad userland: %v", err)
 	}
-	if err := g.Prepare(ctx, idA, "HEAD", ul, ""); err == nil {
-		t.Error("accepted a ref")
+	if err := g.Prepare(ctx, idA, ul+".gone", ""); err == nil {
+		t.Error("prepared without the tarball")
+	}
+	if err := g.Prepare(ctx, "../x", ul, ""); err == nil {
+		t.Error("accepted a bad job id")
 	}
 	g.Test = "smoke; rm -rf /"
-	if err := g.Prepare(ctx, idA, commit, ul, ""); err == nil {
+	if err := g.Prepare(ctx, idA, ul, ""); err == nil {
 		t.Error("accepted an unsafe test command")
 	}
 }
 
-func TestGitRootsRunsTheJobsScript(t *testing.T) {
-	src, commit := source(t, map[string]string{"sys/include/libc.h": "libc"})
-	g := roots(t, src)
+func TestTarRootsRunsTheJobsScript(t *testing.T) {
+	g := roots(t)
 	ul := userland(t, map[string]string{"riscv64/bin/rc": "built"})
 	script := filepath.Join(t.TempDir(), "test.rc")
 	os.WriteFile(script, []byte("echo BENCH-DONE\n"), 0o644)
-	if err := g.Prepare(context.Background(), idA, commit, ul, script); err != nil {
+	if err := g.Prepare(context.Background(), idA, ul, script); err != nil {
 		t.Fatal(err)
 	}
 	if b, err := os.ReadFile(filepath.Join(g.Link, ScriptPath)); err != nil || string(b) != "echo BENCH-DONE\n" {
@@ -146,7 +128,7 @@ func TestGitRootsRunsTheJobsScript(t *testing.T) {
 	if !strings.Contains(string(rc), "if(rc "+ScriptPath+")") || strings.Contains(string(rc), "smoke") {
 		t.Errorf("termrc.local:\n%s", rc)
 	}
-	if err := g.Prepare(context.Background(), idB, commit, ul, script+".gone"); err == nil {
+	if err := g.Prepare(context.Background(), idB, ul, script+".gone"); err == nil {
 		t.Error("prepared without the script")
 	}
 }
@@ -156,9 +138,9 @@ type fakeRoots struct {
 	jobs []string
 }
 
-func (f *fakeRoots) Prepare(ctx context.Context, id, sha, userland, script string) error {
+func (f *fakeRoots) Prepare(ctx context.Context, id, userland, script string) error {
 	b, _ := os.ReadFile(userland)
-	f.jobs = append(f.jobs, id+" "+sha+" "+string(b))
+	f.jobs = append(f.jobs, id+" "+string(b))
 	if script != "" {
 		s, _ := os.ReadFile(script)
 		f.jobs[len(f.jobs)-1] += " script " + string(s)
@@ -172,11 +154,11 @@ func TestAgentRunsUserlandJobs(t *testing.T) {
 	a.Userland = &Userland{Roots: fr, BootArgs: "console=0 nobootprompt=tcp", Timeout: 7,
 		Fail: []*regexp.Regexp{regexp.MustCompile(`bootargs is`)}}
 	a.Start(context.Background())
-	a.Spool.SubmitJob(idA, Submission{Kernel: kernel(t), SHA: sha, Userland: []byte("U")}, t0)
+	a.Spool.SubmitJob(idA, Submission{Kernel: kernel(t), Userland: []byte("U")}, t0)
 	a.Spool.Submit(idB, kernel(t), t0.Add(1))
 	a.Step(context.Background())
 	a.Step(context.Background())
-	if len(fr.jobs) != 1 || fr.jobs[0] != idA+" "+sha+" U" {
+	if len(fr.jobs) != 1 || fr.jobs[0] != idA+" U" {
 		t.Fatalf("roots %q", fr.jobs)
 	}
 	if len(b.jobs) != 2 {
@@ -196,14 +178,14 @@ func TestAgentRunsUserlandJobs(t *testing.T) {
 func TestAgentUserlandFailures(t *testing.T) {
 	a, b, _ := newAgent(t, true)
 	a.Start(context.Background())
-	a.Spool.SubmitJob(idA, Submission{Kernel: kernel(t), SHA: sha, Userland: []byte("U")}, t0)
+	a.Spool.SubmitJob(idA, Submission{Kernel: kernel(t), Userland: []byte("U")}, t0)
 	a.Step(context.Background())
 	if st, _ := a.Spool.Status(idA); st.State != Done || !strings.Contains(st.Error, "does not run userland") {
 		t.Errorf("%+v", st)
 	}
 
 	a.Userland = &Userland{Roots: &fakeRoots{err: errors.New("network down")}}
-	a.Spool.SubmitJob(idB, Submission{Kernel: kernel(t), SHA: sha, Userland: []byte("U")}, t0)
+	a.Spool.SubmitJob(idB, Submission{Kernel: kernel(t), Userland: []byte("U")}, t0)
 	a.Step(context.Background())
 	st, _ := a.Spool.Status(idB)
 	if st.State != Done || !strings.Contains(st.Error, "build the root: network down") {

@@ -27,9 +27,10 @@ machine next to the board:
 Every minute the controller lists completed workflow runs, open pull
 requests and new comments, and for each commit not yet tested it
 
-1. downloads the run's `9front-riscv64-*` artifact and extracts the
-   kernel from `riscv64.tar.gz`; if there is no such artifact or
-   kernel, it does nothing more (no check run, no comment),
+1. downloads the run's `root-riscv64-*` artifact and extracts the
+   kernel from the `root-riscv64.tar.gz` in it, the complete root that
+   the CI packs; if there is no such artifact or kernel, it does
+   nothing more (no check run, no comment),
 2. creates a queued check run (`BeagleV-Fire`),
 3. submits the kernel to the agent, which copies it over SSH to the
    board's boot partition while the board runs Linux, with a one-shot
@@ -44,27 +45,25 @@ requests and new comments, and for each commit not yet tested it
 |-|-|
 | the kernel booted | success |
 | the kernel panicked or hung | failure |
-| no riscv64 artifact or no such kernel in it | none |
+| no root artifact or no such kernel in it | none |
 | the artifact expired before the boot | skipped |
 | lab trouble after one retry | neutral |
 
 ### Userland tests
 
 With `"userland": true` in the controller's config, the controller also
-sends the artifact's `riscv64.tar.gz` and the commit (about 80 MB per
-job).  The agent then
+sends the whole `root-riscv64.tar.gz` (about 150 MB per job).  The CI
+packs it (`.github/ci/root.sh`) from the commit it built: the commit's
+files with the build's products unpacked over them, the root that
+`smoke.sh` boots.  So the agent needs neither git nor GitHub.  The
+agent
 
-1. fetches the commit anonymously (`--depth=1`, from
-   `userland_source`, normally `https://github.com/aifoundry-org/9front`;
-   fork pull requests' commits are fetchable there too) into a bare
-   mirror,
-2. builds the root as the CI does: `git archive` of the commit with the
-   tarball unpacked over it, plus a hook at the end of
-   `rc/bin/termrc.local`,
-3. points `/var/lib/bvf-lab/userland/root` at it, which `nix 9p`
+1. unpacks it into `/var/lib/bvf-lab/userland/roots/<job>`, and adds a
+   hook at the end of `rc/bin/termrc.local`,
+2. points `/var/lib/bvf-lab/userland/root` at it, which `nix 9p`
    serves on 10.45.0.1:564 (`bvf-lab-9p.socket`, 9P2000, no
    authentication),
-4. boots the kernel with `nobootprompt=tcp fs=10.45.0.1 auth=10.45.0.1
+3. boots the kernel with `nobootprompt=tcp fs=10.45.0.1 auth=10.45.0.1
    user=glenda service=terminal`.  The kernel gets an address by DHCP
    and mounts the root.  Once the network is up, the hook runs
    `/usr/glenda/bin/rc/smoke` (the CI's smoke tests, which reach
@@ -94,7 +93,7 @@ is nothing to test, the lab says so in a reply.
     on the controller it goes through the agent.  On aifoundry1 stop
     `bvf-lab-agent` first, since both use the board.
   - `nix boot -recover`: power-cycles the board into Linux.
-  - `nix boot -userland riscv64.tar.gz -sha commit kernel`: on the
+  - `nix boot -userland root-riscv64.tar.gz kernel`: on the
     controller, a userland job by hand.
   - `nix 9p dir`: the 9P file server for the board's root
     (`internal/rootfs`: plain 9P2000, one request at a time).
@@ -108,7 +107,7 @@ is nothing to test, the lab says so in a reply.
     ...]`: boots 9maxion on an ET-SoC-1 card's Maxion cores and tests
     it on its console (see below).
   - `nix etsoc1 -bench out.json ...` and `nix boot -userland
-    ... -sha ... -bench out.json kernel`: benchmarks on the Maxion and
+    ... -bench out.json kernel`: benchmarks on the Maxion and
     the BeagleV-Fire; `nix bench -compare a.json b.json` compares
     them (see below).
 - `setup/controller/`: setup of the controller (`install.sh`, as root;
@@ -129,6 +128,11 @@ its key on aifoundry1:
 
 Build: `cd service && CGO_ENABLED=0 go build ./cmd/nix`, then install
 the binary as `/usr/local/bin/nix` on aifoundry1.
+
+An agent's `/etc/bvf-lab/config.json` from before the CI packed the
+root names a `userland_source`, now an unknown setting that stops the
+agent: remove it.  The host's `install.sh` removes the file when that is
+all it holds.
 
 ## QEMU
 
@@ -222,7 +226,7 @@ host's seconds, the rate (work of all copies per second) and, on all
 harts, the scaling (how many harts' worth of work got done):
 
     nix etsoc1 -firmware fw_jump.bin -bench maxion.json riscv64/9maxion
-    nix boot -userland riscv64.tar.gz -sha commit -bench bvf.json 9bvf
+    nix boot -userland root-riscv64.tar.gz -bench bvf.json 9bvf
     nix bench -compare maxion.json bvf.json
 
 The comparison gives how many times faster the first is, and that per
@@ -282,9 +286,8 @@ artifact holds a given kernel, and prints the check runs it receives:
   each job.
 - Agent, `/var/lib/bvf-lab/spool/`: submitted jobs, kept for a week,
   and the board's health.
-- Agent, `/var/lib/bvf-lab/userland/`: `mirror.git`, `roots/<job>` and
-  the served `root` link; `/etc/bvf-lab/config.json` sets
-  `userland_source` (no source: userland jobs fail without booting).
+- Agent, `/var/lib/bvf-lab/userland/`: `roots/<job>` and the served
+  `root` link.
 - On the board, `/boot/firmware/bvf/`: the staged kernel, the device tree
   and the one-shot `ci.scr`; `/boot/firmware/boot.scr.stock` is the
   original boot script.

@@ -577,7 +577,7 @@ func TestCommentOnPRIsOnlyForFailures(t *testing.T) {
 
 var limitsForTest = kernelimg.Limits{MaxZip: 1 << 20, MaxTarball: 1 << 20, MaxKernel: 1 << 20, MaxEntries: 100}
 
-func TestUserlandJobSendsTheTarballAndCommit(t *testing.T) {
+func TestUserlandJobSendsTheTarball(t *testing.T) {
 	r, gh, b, _ := setup(t, kernelBytes(t))
 	r.Userland = true
 	b.report.Stage = console.StageTests
@@ -598,8 +598,8 @@ func TestUserlandJobSendsTheTarballAndCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	tarball, _ := io.ReadAll(f)
-	if bj.SHA != "abc" || !bytes.Equal(bj.Userland, tarball) || !bytes.Equal(bj.Kernel, kernelBytes(t)) {
-		t.Fatalf("sha %q, %d userland bytes", bj.SHA, len(bj.Userland))
+	if !bytes.Equal(bj.Userland, tarball) || !bytes.Equal(bj.Kernel, kernelBytes(t)) {
+		t.Fatalf("%d userland bytes", len(bj.Userland))
 	}
 	if gh.downloads != 1 {
 		t.Errorf("%d downloads", gh.downloads)

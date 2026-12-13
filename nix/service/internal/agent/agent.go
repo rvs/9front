@@ -117,9 +117,9 @@ func (a *Agent) Step(ctx context.Context) bool {
 		a.Spool.Prune(now, a.Keep)
 		return false
 	}
-	a.log().Info("job", "id", id, "bytes", len(j.Kernel), "sha", j.SHA)
+	a.log().Info("job", "id", id, "bytes", len(j.Kernel), "userland", j.Userland != "")
 	bj := board.Job{Nonce: id, Kernel: j.Kernel}
-	if j.SHA != "" {
+	if j.Userland != "" {
 		if err := a.prepare(ctx, j, &bj); err != nil {
 			if ctx.Err() != nil {
 				return false
@@ -158,7 +158,7 @@ func (a *Agent) prepare(ctx context.Context, j Job, bj *board.Job) error {
 	if u == nil {
 		return errors.New("this lab agent does not run userland tests")
 	}
-	if err := u.Roots.Prepare(ctx, j.ID, j.SHA, j.Userland, j.Script); err != nil {
+	if err := u.Roots.Prepare(ctx, j.ID, j.Userland, j.Script); err != nil {
 		return fmt.Errorf("build the root: %w", err)
 	}
 	bj.BootArgs, bj.Timeout = u.BootArgs, u.Timeout

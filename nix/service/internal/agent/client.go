@@ -43,10 +43,11 @@ func (c *Client) Run(ctx context.Context, j board.Job) (board.Report, error) {
 	in, args := j.Kernel, []string{"submit", j.Nonce}
 	if j.Userland != nil {
 		var buf bytes.Buffer
+		buf.Grow(len(j.Kernel) + len(j.Userland) + len(j.Script) + 4096)
 		if err := WriteSubmission(&buf, Submission{Kernel: j.Kernel, Userland: j.Userland, Script: j.Script}); err != nil {
 			return board.Report{}, err
 		}
-		in, args = buf.Bytes(), append(args, j.SHA)
+		in, args = buf.Bytes(), append(args, "userland")
 	}
 	sum := sha256.Sum256(in)
 	args = append(args, strconv.Itoa(len(in)), hex.EncodeToString(sum[:]))

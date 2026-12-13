@@ -55,17 +55,13 @@ func runAgent(args []string) error {
 		Poll: 2 * time.Second, BrokenDelay: 15 * time.Minute, Keep: 7 * 24 * time.Hour,
 		Now: time.Now, Log: log,
 	}
-	if cfg.UserlandSource != "" {
-		if _, err := agent.Hook("0000000000000000", cfg.UserlandTest); err != nil {
-			return fmt.Errorf("config: userland_test: %w", err)
-		}
-		d := cfg.UserlandDir
-		a.Userland = &agent.Userland{
-			Roots: &agent.GitRoots{Source: cfg.UserlandSource, Mirror: filepath.Join(d, "mirror.git"),
-				Dir: filepath.Join(d, "roots"), Link: filepath.Join(d, "root"), Test: cfg.UserlandTest},
-			BootArgs: cfg.UserlandBootArgs, Fail: cfg.UserlandFailures(), Timeout: cfg.UserlandTimeout.D(),
-		}
-		log.Info("userland tests", "source", cfg.UserlandSource, "root", filepath.Join(d, "root"))
+	if _, err := agent.Hook("0000000000000000", cfg.UserlandTest); err != nil {
+		return fmt.Errorf("config: userland_test: %w", err)
+	}
+	d := cfg.UserlandDir
+	a.Userland = &agent.Userland{
+		Roots:    &agent.TarRoots{Dir: filepath.Join(d, "roots"), Link: filepath.Join(d, "root"), Test: cfg.UserlandTest},
+		BootArgs: cfg.UserlandBootArgs, Fail: cfg.UserlandFailures(), Timeout: cfg.UserlandTimeout.D(),
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

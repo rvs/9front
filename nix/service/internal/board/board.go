@@ -71,9 +71,8 @@ type Job struct {
 	Pass, Fail []*regexp.Regexp
 	Timeout    time.Duration
 
-	// The commit and its gzipped userland tarball, for a lab that
-	// serves the kernel a root built from them; the Board ignores them.
-	SHA      string
+	// The gzipped tarball of a complete root, for a lab that serves
+	// it to the kernel; the Board ignores it.
 	Userland []byte
 	// Script, if not nil, is an rc script the booted system runs
 	// instead of the lab's tests; it needs a userland.

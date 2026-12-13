@@ -34,16 +34,12 @@ const (
 	MaxScript   = 64 << 10
 )
 
-var (
-	reID  = regexp.MustCompile(`^[0-9a-f]{16,64}$`)
-	reSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
-)
+var reID = regexp.MustCompile(`^[0-9a-f]{16,64}$`)
 
 // Submission is what the controller sends for a job: a kernel and,
-// for userland tests, the commit and its gzipped userland tarball.
+// for userland tests, the gzipped tarball of the complete root.
 type Submission struct {
 	Kernel   []byte
-	SHA      string
 	Userland []byte
 	// Script, if not nil, is an rc script the booted system runs
 	// instead of the agent's tests.
@@ -54,8 +50,7 @@ type Submission struct {
 type Job struct {
 	ID       string
 	Kernel   []byte
-	SHA      string // empty for a kernel-only job
-	Userland string // path of the userland tarball
+	Userland string // path of the root's tarball; empty for a kernel-only job
 	Script   string // path of the test script, if any
 }
 
@@ -77,8 +72,7 @@ type Health struct {
 //
 //	submitted	time of submission
 //	kernel		until the job ends
-//	sha		the commit, for userland tests
-//	userland.tar.gz	its userland, until the job ends
+//	userland.tar.gz	its root, for userland tests, until the job ends
 //	test.rc		the script it runs instead of the tests, if any, until the job ends
 //	running		while it runs
 //	result		its Status when done or cancelled
@@ -140,16 +134,10 @@ func (s *Spool) SubmitJob(id string, sub Submission, now time.Time) error {
 	if err := kernelimg.Validate(sub.Kernel); err != nil {
 		return err
 	}
-	if (sub.SHA == "") != (sub.Userland == nil) {
-		return errors.New("a userland job needs both a commit and a userland")
-	}
-	if sub.SHA != "" && !reSHA.MatchString(sub.SHA) {
-		return fmt.Errorf("bad commit %q", sub.SHA)
-	}
 	if len(sub.Userland) > MaxUserland {
 		return fmt.Errorf("userland of %d bytes is over %d", len(sub.Userland), MaxUserland)
 	}
-	if sub.Script != nil && sub.SHA == "" {
+	if sub.Script != nil && sub.Userland == nil {
 		return errors.New("a test script needs a userland")
 	}
 	if len(sub.Script) > MaxScript {
@@ -171,10 +159,8 @@ func (s *Spool) SubmitJob(id string, sub Submission, now time.Time) error {
 	err = errors.Join(
 		os.WriteFile(filepath.Join(tmp, "kernel"), sub.Kernel, 0640),
 		os.WriteFile(filepath.Join(tmp, "submitted"), []byte(now.UTC().Format(time.RFC3339Nano)), 0640))
-	if err == nil && sub.SHA != "" {
-		err = errors.Join(
-			os.WriteFile(filepath.Join(tmp, "userland.tar.gz"), sub.Userland, 0640),
-			os.WriteFile(filepath.Join(tmp, "sha"), []byte(sub.SHA), 0640))
+	if err == nil && sub.Userland != nil {
+		err = os.WriteFile(filepath.Join(tmp, "userland.tar.gz"), sub.Userland, 0640)
 	}
 	if err == nil && sub.Script != nil {
 		err = os.WriteFile(filepath.Join(tmp, "test.rc"), sub.Script, 0640)
@@ -314,8 +300,8 @@ func (s *Spool) Next() (Job, error) {
 	if j.Kernel, err = os.ReadFile(s.path(j.ID, "kernel")); err != nil {
 		return Job{}, err
 	}
-	if sha, err := os.ReadFile(s.path(j.ID, "sha")); err == nil {
-		j.SHA, j.Userland = string(sha), s.path(j.ID, "userland.tar.gz")
+	if exists(s.path(j.ID, "userland.tar.gz")) {
+		j.Userland = s.path(j.ID, "userland.tar.gz")
 		if exists(s.path(j.ID, "test.rc")) {
 			j.Script = s.path(j.ID, "test.rc")
 		}

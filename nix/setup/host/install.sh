@@ -47,10 +47,13 @@ install -d -o bvflab -g bvflab -m 0755 /var/lib/bvf-lab/userland /var/lib/bvf-la
 install -m 0644 bvf-lab-9p.socket /etc/systemd/system/bvf-lab-9p.socket
 install -m 0644 bvf-lab-9p.service /etc/systemd/system/bvf-lab-9p.service
 
-# the agent; config.json is ours, only written when missing
+# the agent; it needs no config.json, which is the host's own to write.
+# An unchanged one of an earlier version names a source of commits, a
+# setting that no longer exists, and goes.
 rm -f /etc/systemd/system/bvf-lab.service /etc/bvf-lab/config.example.json
-if ! [ -e /etc/bvf-lab/config.json ]; then
-	install -o root -g bvflab -m 0640 config.json /etc/bvf-lab/config.json
+if [ -e /etc/bvf-lab/config.json ] &&
+    [ "$(tr -d ' \t\n' </etc/bvf-lab/config.json)" = '{"userland_source":"https://github.com/aifoundry-org/9front"}' ]; then
+	rm /etc/bvf-lab/config.json
 fi
 install -m 0644 bvf-lab-agent.service /etc/systemd/system/bvf-lab-agent.service
 systemctl daemon-reload

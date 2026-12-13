@@ -31,7 +31,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	z, err := githubtest.ArtifactZip("riscv64.tar.gz", map[string][]byte{*member: kern, "riscv64/9rva23": []byte("not this one")})
+	z, err := githubtest.ArtifactZip("root-riscv64.tar.gz", map[string][]byte{*member: kern, "riscv64/9rva23": []byte("not this one")})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func main() {
 	gs := &githubtest.Server{Owner: owner, Repo: name, InstallationID: 1,
 		Runs: []githubtest.Run{{ID: 1, RunAttempt: 1, Event: "push", Status: "completed", Conclusion: "success",
 			HeadSHA: "f00dfacef00dfacef00dfacef00dfacef00dface", HeadBranch: "main", CreatedAt: time.Now().UTC()}},
-		Artifacts: []githubtest.Artifact{{ID: 1, RunID: 1, Name: "9front-riscv64-f00dface", Zip: z}},
+		Artifacts: []githubtest.Artifact{{ID: 1, RunID: 1, Name: "root-riscv64-f00dface", Zip: z}},
 	}
 	go func() {
 		seen := map[string]bool{}

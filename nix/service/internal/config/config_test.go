@@ -25,8 +25,8 @@ func TestDefaults(t *testing.T) {
 		got, want any
 	}{
 		{"workflow", c.Workflow, "kernel.yml"},
-		{"artifact prefix", c.ArtifactPrefix, "9front-riscv64-"},
-		{"tarball", c.Tarball, "riscv64.tar.gz"},
+		{"artifact prefix", c.ArtifactPrefix, "root-riscv64-"},
+		{"tarball", c.Tarball, "root-riscv64.tar.gz"},
 		{"private key", c.PrivateKey, "/etc/bvf-lab/app.pem"},
 		{"check name", c.CheckName, "BeagleV-Fire"},
 		{"allow forks", c.AllowForks, true},
@@ -45,7 +45,6 @@ func TestDefaults(t *testing.T) {
 		{"retest", c.RetestCommand, "/bvf-lab retest"},
 		{"trusted", strings.Join(c.Trusted, ","), "OWNER,MEMBER,COLLABORATOR"},
 		{"userland", c.Userland, false},
-		{"userland source", c.UserlandSource, ""},
 		{"userland dir", c.UserlandDir, "/var/lib/bvf-lab/userland"},
 		{"userland boot args", c.UserlandBootArgs, "console=0 nobootprompt=tcp fs=10.45.0.1 auth=10.45.0.1 user=glenda service=terminal"},
 		{"userland test", c.UserlandTest, "/usr/glenda/bin/rc/smoke"},
@@ -98,10 +97,10 @@ func TestRejects(t *testing.T) {
 		{`{"repo":"a/b","app_id":"1","kernel":"k","poll_interval":"1s"}`, "poll_interval"},
 		{`{"repo":"a/b","app_id":"1","kernel":"k","userland_fail":["("]}`, "userland_fail"},
 		{`{"repo":"a/b","app_id":"1","kernel":"k","userland":true}`, "userland needs an agent"},
-		{`{"repo":"a/b","app_id":"1","kernel":"k","userland_source":"http://x"}`, "userland_source"},
-		{`{"repo":"a/b","app_id":"1","kernel":"k","userland_source":"https://x","userland_boot_args":"a;b"}`, "userland_boot_args"},
-		{`{"repo":"a/b","app_id":"1","kernel":"k","userland_source":"https://x","userland_dir":"rel"}`, "userland_dir"},
-		{`{"repo":"a/b","app_id":"1","kernel":"k","userland_source":"https://x","userland_timeout":"5s"}`, "userland_timeout"},
+		{`{"repo":"a/b","app_id":"1","kernel":"k","userland_source":"https://x"}`, "userland_source"},
+		{`{"repo":"a/b","app_id":"1","kernel":"k","userland_boot_args":"a;b"}`, "userland_boot_args"},
+		{`{"repo":"a/b","app_id":"1","kernel":"k","userland_dir":"rel"}`, "userland_dir"},
+		{`{"repo":"a/b","app_id":"1","kernel":"k","userland_timeout":"5s"}`, "userland_timeout"},
 	} {
 		_, err := Parse([]byte(tc.json))
 		if err == nil || !strings.Contains(err.Error(), tc.want) {

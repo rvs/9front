@@ -72,7 +72,7 @@ func TestQueueOrderStatusAndCancel(t *testing.T) {
 		t.Fatalf("%+v", st)
 	}
 	j, err := s.Next()
-	if err != nil || j.ID != idB || !bytes.Equal(j.Kernel, k) || j.SHA != "" || j.Userland != "" {
+	if err != nil || j.ID != idB || !bytes.Equal(j.Kernel, k) || j.Userland != "" {
 		t.Fatalf("%+v %v", j, err)
 	}
 	if st, _ := s.Status(idB); st.State != Running {
@@ -100,28 +100,22 @@ func TestQueueOrderStatusAndCancel(t *testing.T) {
 	}
 }
 
-const sha = "e347136fba69c94fadcade4ead3b70a0f3ed7b24"
-
 func TestUserlandJobs(t *testing.T) {
 	s := spool(t)
 	k := kernel(t)
 	for _, sub := range []Submission{
-		{Kernel: k, SHA: sha},
-		{Kernel: k, Userland: []byte("U")},
-		{Kernel: k, SHA: "e347136f", Userland: []byte("U")},
-		{Kernel: k, SHA: "../../../../etc/passwd/../../../x", Userland: []byte("U")},
 		{Kernel: k, Script: []byte("echo")},
-		{Kernel: k, SHA: sha, Userland: []byte("U"), Script: make([]byte, MaxScript+1)},
+		{Kernel: k, Userland: []byte("U"), Script: make([]byte, MaxScript+1)},
 	} {
 		if err := s.SubmitJob(idA, sub, t0); err == nil {
-			t.Errorf("accepted %q %q", sub.SHA, sub.Userland)
+			t.Errorf("accepted %q %q", sub.Userland, sub.Script)
 		}
 	}
-	if err := s.SubmitJob(idA, Submission{Kernel: k, SHA: sha, Userland: []byte("U")}, t0); err != nil {
+	if err := s.SubmitJob(idA, Submission{Kernel: k, Userland: []byte("U")}, t0); err != nil {
 		t.Fatal(err)
 	}
 	j, err := s.Next()
-	if err != nil || j.SHA != sha || j.Userland == "" {
+	if err != nil || j.Userland == "" {
 		t.Fatalf("%+v %v", j, err)
 	}
 	if b, _ := os.ReadFile(j.Userland); string(b) != "U" {
@@ -135,7 +129,7 @@ func TestUserlandJobs(t *testing.T) {
 		t.Error("userland kept")
 	}
 
-	if err := s.SubmitJob(idB, Submission{Kernel: k, SHA: sha, Userland: []byte("U"), Script: []byte("echo hi\n")}, t0); err != nil {
+	if err := s.SubmitJob(idB, Submission{Kernel: k, Userland: []byte("U"), Script: []byte("echo hi\n")}, t0); err != nil {
 		t.Fatal(err)
 	}
 	j, err = s.Next()
@@ -157,16 +151,16 @@ func TestServeUserlandSubmission(t *testing.T) {
 	var in bytes.Buffer
 	WriteSubmission(&in, Submission{Kernel: k, Userland: []byte("U")})
 	var out bytes.Buffer
-	if err := Serve(s, "submit "+idA+" "+sha+framing(in.Bytes()), &in, &out, t0); err != nil || out.String() != "ok\n" {
+	if err := Serve(s, "submit "+idA+" userland"+framing(in.Bytes()), &in, &out, t0); err != nil || out.String() != "ok\n" {
 		t.Fatalf("%q %v", out.String(), err)
 	}
-	if j, _ := s.Next(); j.SHA != sha || j.Script != "" {
+	if j, _ := s.Next(); j.Userland == "" || j.Script != "" {
 		t.Fatalf("%+v", j)
 	}
 	// with a script
 	in.Reset()
 	WriteSubmission(&in, Submission{Kernel: k, Userland: []byte("U"), Script: []byte("echo hi\n")})
-	if err := Serve(s, "submit "+idC+" "+sha+framing(in.Bytes()), &in, &out, t0); err != nil {
+	if err := Serve(s, "submit "+idC+" userland"+framing(in.Bytes()), &in, &out, t0); err != nil {
 		t.Fatal(err)
 	}
 	s.Finish(idA, board.Report{}, nil)
@@ -175,12 +169,18 @@ func TestServeUserlandSubmission(t *testing.T) {
 	} else if b, _ := os.ReadFile(j.Script); string(b) != "echo hi\n" {
 		t.Fatalf("%q", b)
 	}
-	// a bare kernel is not a submission with a commit
-	if err := Serve(s, "submit "+idB+" "+sha+framing(k), bytes.NewReader(k), &out, t0); err == nil {
+	// a bare kernel is not a userland submission
+	if err := Serve(s, "submit "+idB+" userland"+framing(k), bytes.NewReader(k), &out, t0); err == nil {
 		t.Error("accepted a kernel without a userland")
 	}
-	if err := Serve(s, "submit "+idB+" "+sha+framing(k)+" x", bytes.NewReader(k), &out, t0); err == nil {
+	if err := Serve(s, "submit "+idB+" userland"+framing(in.Bytes())+" x", &in, &out, t0); err == nil {
 		t.Error("accepted extra arguments")
+	}
+	// a commit where the kind goes, as earlier controllers sent
+	in.Reset()
+	WriteSubmission(&in, Submission{Kernel: k, Userland: []byte("U")})
+	if err := Serve(s, "submit "+idB+" e347136fba69c94fadcade4ead3b70a0f3ed7b24"+framing(in.Bytes()), &in, &out, t0); err == nil {
+		t.Error("accepted a commit for the kind")
 	}
 }
 
@@ -201,7 +201,7 @@ func TestServeRefusesWhatIsNotFramed(t *testing.T) {
 		err       string
 	}{
 		{"truncated kernel", "submit " + idA + framing(full), full[:len(k)], "bytes, want"},
-		{"truncated userland", "submit " + idA + " " + sha + tarFrame, tarball.Bytes()[:tarball.Len()-1000], "bytes, want"},
+		{"truncated userland", "submit " + idA + " userland" + tarFrame, tarball.Bytes()[:tarball.Len()-1000], "bytes, want"},
 		{"extra bytes", "submit " + idA + framing(k), append(bytes.Clone(k), 0), "bytes, want"},
 		{"corrupt kernel", "submit " + idA + framing(full), corrupt, "wrong sha-256"},
 		{"no frame", "submit " + idA, full, "refused"},
@@ -571,15 +571,15 @@ func TestClientSubmitsUserlandJobs(t *testing.T) {
 	stop := runAgent(t, a)
 	defer stop()
 	c := &Client{Remote: &local{s: a.Spool}, Poll: time.Millisecond, Timeout: 10 * time.Second}
-	rep, err := c.Run(context.Background(), board.Job{Nonce: idA, Kernel: kernel(t), SHA: sha, Userland: []byte("U")})
+	rep, err := c.Run(context.Background(), board.Job{Nonce: idA, Kernel: kernel(t), Userland: []byte("U")})
 	if err != nil || rep.Verdict != console.Pass {
 		t.Fatalf("%+v %v", rep, err)
 	}
-	rep, err = c.Run(context.Background(), board.Job{Nonce: idB, Kernel: kernel(t), SHA: sha, Userland: []byte("U"), Script: []byte("bench")})
+	rep, err = c.Run(context.Background(), board.Job{Nonce: idB, Kernel: kernel(t), Userland: []byte("U"), Script: []byte("bench")})
 	if err != nil || rep.Verdict != console.Pass {
 		t.Fatalf("%+v %v", rep, err)
 	}
-	if len(fr.jobs) != 2 || fr.jobs[0] != idA+" "+sha+" U" || fr.jobs[1] != idB+" "+sha+" U script bench" {
+	if len(fr.jobs) != 2 || fr.jobs[0] != idA+" U" || fr.jobs[1] != idB+" U script bench" {
 		t.Fatalf("roots %q", fr.jobs)
 	}
 	b.mu.Lock()

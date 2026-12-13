@@ -415,7 +415,6 @@ func (r *Runner) boot(ctx context.Context, j *state.Job, kern []byte) (board.Rep
 		if bj.Userland, err = os.ReadFile(r.userlandPath(j)); err != nil {
 			return board.Report{}, err
 		}
-		bj.SHA = j.SHA
 	}
 	rep, err := r.Board.Run(ctx, bj)
 	var txt strings.Builder

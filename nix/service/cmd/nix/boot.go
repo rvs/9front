@@ -29,11 +29,10 @@ func boot(args []string) error {
 	rawPath := fs.String("raw", "", "write the job's console bytes to `file`")
 	bootArgs := fs.String("bootargs", "", "override boot_args")
 	recoverOnly := fs.Bool("recover", false, "only power-cycle the board into Linux")
-	userland := fs.String("userland", "", "through the agent, boot on a root of `tarball` over the commit and run its tests")
-	sha := fs.String("sha", "", "the userland's commit")
+	userland := fs.String("userland", "", "through the agent, boot on the root in `tarball` and run its tests")
 	benchOut := fs.String("bench", "", "with -userland, run the benchmarks named instead of the tests, all if none are, and write the results to `file`.json")
 	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "usage: nix boot [flags] kernel\n       nix boot -userland tarball -sha commit -bench file.json kernel [bench ...]\n")
+		fmt.Fprintf(fs.Output(), "usage: nix boot [flags] kernel\n       nix boot -userland tarball -bench file.json kernel [bench ...]\n")
 		fs.PrintDefaults()
 	}
 	fs.Parse(args)
@@ -51,8 +50,8 @@ func boot(args []string) error {
 		}
 		cfg.BootArgs = *bootArgs
 	}
-	if (*userland == "") != (*sha == "") || (*userland != "" && cfg.Agent == "") {
-		return fmt.Errorf("-userland and -sha go together, and need an agent")
+	if *userland != "" && cfg.Agent == "" {
+		return fmt.Errorf("-userland needs an agent")
 	}
 	if *benchOut != "" && *userland == "" {
 		return fmt.Errorf("-bench needs -userland: the benchmarks run on the root")
@@ -106,7 +105,7 @@ func boot(args []string) error {
 		defer f.Close()
 		raw = f
 	}
-	j := board.Job{Nonce: nonce(), Kernel: kern, RawLog: raw, SHA: *sha}
+	j := board.Job{Nonce: nonce(), Kernel: kern, RawLog: raw}
 	if *userland != "" {
 		if j.Userland, err = os.ReadFile(*userland); err != nil {
 			return err
