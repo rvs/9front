@@ -58,6 +58,22 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # The board lab boots from this: the kernel and the root it mounts,
+      # in a single download.  The tarball is already compressed.
+      - name: Pack the root
+        if: matrix.arch == 'riscv64'
+        run: .github/ci/root.sh '${{ matrix.arch }}'
+
+      - name: Upload the root
+        if: matrix.arch == 'riscv64'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: root-${{ matrix.arch }}-${{ github.sha }}
+          path: root-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
   smoke:
     needs: build
     uses: ./.github/workflows/smoke.yml
