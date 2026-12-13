@@ -14,8 +14,8 @@ import (
 
 	"bvflab/internal/bench"
 	"bvflab/internal/board"
+	"bvflab/internal/boardexec"
 	"bvflab/internal/config"
-	"bvflab/internal/controller"
 	"bvflab/internal/kernelimg"
 	"bvflab/internal/power"
 	"bvflab/internal/serial"
@@ -67,7 +67,7 @@ func boot(args []string) error {
 		return err
 	}
 	defer l.Close()
-	var b controller.Board
+	var b boardexec.Board
 	if cfg.Agent != "" {
 		b = agentClient(cfg, journal())
 	} else {

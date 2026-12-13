@@ -36,7 +36,7 @@ type Job struct {
 	Group      string    `json:"group"`             // jobs in a group supersede each other
 	Created    time.Time `json:"created"`
 	CheckRunID int64     `json:"check_run_id,omitempty"`
-	Artifact   string    `json:"artifact,omitempty"` // whose kernel is cached for the job
+	Artifact   string    `json:"artifact,omitempty"` // the build artifact kept for the job
 	State      JobState  `json:"state"`
 	Tries      int       `json:"tries,omitempty"`
 	Verdict    string    `json:"verdict,omitempty"`

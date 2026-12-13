@@ -26,7 +26,8 @@ type Planned struct {
 	CommentsSince time.Time    // where the next comment listing may start
 }
 
-var events = map[string]bool{"push": true, "pull_request": true, "workflow_dispatch": true}
+// triggers are the workflow events whose runs are tested.
+var triggers = map[string]bool{"push": true, "pull_request": true, "workflow_dispatch": true}
 
 // Plan turns completed workflow runs and retest comments into jobs.
 // It does not change st.
@@ -111,7 +112,7 @@ func (p Policy) usable(r github.Run, now time.Time) bool {
 	switch {
 	case r.Status != "completed", r.Conclusion != "success" && r.Conclusion != "failure":
 		return false
-	case !events[r.Event], r.Repo != p.Repo, now.Sub(r.CreatedAt) > p.MaxAge:
+	case !triggers[r.Event], r.Repo != p.Repo, now.Sub(r.CreatedAt) > p.MaxAge:
 		return false
 	case r.HeadRepo != p.Repo && !p.AllowForks:
 		return false

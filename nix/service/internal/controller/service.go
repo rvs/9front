@@ -23,21 +23,24 @@ type Service struct {
 	Policy      Policy
 	Workflow    string
 	Interval    time.Duration // between polls when idle
-	BrokenDelay time.Duration // between recovery attempts of a board that stays down
+	BrokenDelay time.Duration // between recovery attempts of a test bed that stays down
 	Keep        time.Duration // how long finished jobs are remembered
+	// Sleep waits between polls and returns early with ctx's error;
+	// nil sleeps for as long as it is told.
+	Sleep func(ctx context.Context, d time.Duration) error
 
-	unhealthy  bool // recover the board before the next job
-	broken     bool // recovery failed
+	recover    string // why the test bed is to be recovered before the next job, "" if it is not
+	down       bool   // the last recovery failed
 	lastRescue time.Time
-	sleep      func(ctx context.Context, d time.Duration) error
 }
 
 // Start prepares to resume after a restart: a job that was running was
-// interrupted and left the board in an unknown state.
+// interrupted and left the test bed in an unknown state.
 func (s *Service) Start() {
 	for _, j := range s.Runner.State.Pending() {
 		if j.State == state.Running {
-			s.unhealthy = true
+			s.recover = "restart"
+			s.Runner.emit(EvResumed, j, "tries", j.Tries)
 		}
 	}
 }
@@ -65,6 +68,7 @@ func (s *Service) Poll(ctx context.Context) error {
 	p := Plan(runs, prs, comments, st, s.Policy, now)
 	for _, j := range p.New {
 		st.Put(j)
+		r.emit(EvFound, j, "sha", j.SHA, "branch", j.Branch, "pr", j.PR)
 	}
 	for _, j := range p.Rejected {
 		st.Put(j)
@@ -78,14 +82,12 @@ func (s *Service) Poll(ctx context.Context) error {
 
 	var errs []error
 	for _, j := range p.New {
-		if j.State != state.Queued {
-			continue
+		if j.State == state.Queued {
+			errs = append(errs, r.Queue(ctx, j))
 		}
-		r.log().Info("queued", "job", j.Key, "sha", j.SHA, "branch", j.Branch, "pr", j.PR)
-		errs = append(errs, r.Queue(ctx, j))
 	}
 	for _, j := range p.Rejected {
-		r.log().Info("retest refused", "job", j.Key, "pr", j.PR, "reason", j.Reason)
+		r.emit(EvRefused, j, "pr", j.PR, "reason", j.Reason)
 		errs = append(errs, r.Answer(ctx, j))
 	}
 	for _, j := range superseded {
@@ -95,7 +97,7 @@ func (s *Service) Poll(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// Step runs the next pending job, if the board can take it, and
+// Step runs the next pending job, if the test bed can take it, and
 // reports whether it did.
 func (s *Service) Step(ctx context.Context) (bool, error) {
 	r := s.Runner
@@ -105,65 +107,71 @@ func (s *Service) Step(ctx context.Context) (bool, error) {
 	}
 	j := p[0]
 	if j.State == state.Running && j.Tries >= r.MaxTries {
-		return false, r.finish(ctx, j, "neutral", "", "Test interrupted",
-			"The lab stopped while testing this kernel, too often to try again.", "")
+		r.emit(EvInterrupted, j, "tries", j.Tries)
+		return false, r.finish(ctx, j, interrupted())
 	}
-	if s.unhealthy || s.broken {
-		if s.broken && r.now().Sub(s.lastRescue) < s.BrokenDelay {
+	if s.recover != "" {
+		if s.down && r.now().Sub(s.lastRescue) < s.BrokenDelay {
 			return false, nil
 		}
 		s.lastRescue = r.now()
-		ok, why := r.Board.Recover(ctx)
+		r.emit(EvRecovering, nil, "because", s.recover)
+		ok, why := r.Exec.Recover(ctx)
 		if ctx.Err() != nil {
 			return false, ctx.Err()
 		}
 		if !ok {
-			if !s.broken {
-				r.log().Error("board is down", "reason", why)
+			if !s.down {
+				r.emit(EvDown, nil, "why", why)
 			}
-			s.broken = true
+			s.recover, s.down = "down", true
 			return false, nil
 		}
-		if s.broken {
-			r.log().Info("board is back")
+		if s.down {
+			r.emit(EvUp, nil)
 		}
-		s.unhealthy, s.broken = false, false
+		s.recover, s.down = "", false
 	}
 	healthy, err := r.Execute(ctx, j)
-	s.unhealthy = !healthy
+	if !healthy {
+		s.recover = "unhealthy"
+	}
 	return true, err
 }
 
 // Run polls and runs jobs until ctx is done.
 func (s *Service) Run(ctx context.Context) error {
-	sleep := s.sleep
+	sleep := s.Sleep
 	if sleep == nil {
 		sleep = sleepCtx
 	}
-	log := s.Runner.log()
+	r := s.Runner
+	r.emit(EvServing, nil, "interval", s.Interval, "pending", len(r.State.Pending()))
 	s.Start()
 	for {
 		wait := s.Interval
 		if err := s.Poll(ctx); err != nil {
-			log.Warn("poll", "err", err)
+			r.emit(EvPollFailed, nil, "err", err)
 			if d, ok := github.RetryAfter(err); ok && d > wait {
 				wait = d
 			}
 		}
 		ran, err := s.Step(ctx)
 		if err != nil {
-			log.Warn("job", "err", err)
+			r.emit(EvStepFailed, nil, "err", err)
 			if d, ok := github.RetryAfter(err); ok && d > wait {
 				wait = d
 			}
 		}
 		if ctx.Err() != nil {
+			r.emit(EvStopped, nil, "why", ctx.Err())
 			return ctx.Err()
 		}
 		if ran && err == nil {
 			continue
 		}
 		if err := sleep(ctx, wait); err != nil {
+			r.emit(EvStopped, nil, "why", err)
 			return err
 		}
 	}

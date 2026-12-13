@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"bvflab/internal/boardexec"
 	"bvflab/internal/config"
 	"bvflab/internal/controller"
 	"bvflab/internal/github"
@@ -89,7 +90,7 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
-	var b controller.Board
+	var b boardexec.Board
 	if cfg.Agent != "" {
 		b = agentClient(cfg, log)
 	} else {
@@ -101,20 +102,20 @@ func serve(args []string) error {
 		b = lb
 	}
 
+	x := &boardexec.Executor{Board: b, Tarball: cfg.Tarball, Kernel: cfg.Kernel, Limits: limits,
+		Userland: cfg.Userland, LogDir: filepath.Join(cfg.StateDir, "logs"), Log: log}
 	r := &controller.Runner{
-		GH: gh, Board: b, State: st,
-		CheckName: cfg.CheckName, ArtifactPrefix: cfg.ArtifactPrefix, Tarball: cfg.Tarball, Kernel: cfg.Kernel,
-		Limits: limits, WorkDir: filepath.Join(cfg.StateDir, "tmp"), LogDir: filepath.Join(cfg.StateDir, "logs"),
-		CommentOnPR: cfg.CommentOnPR, MaxTries: 2, Userland: cfg.Userland, Now: time.Now, Log: log,
+		GH: gh, Exec: x, State: st,
+		CheckName: cfg.CheckName, ArtifactPrefix: cfg.ArtifactPrefix, MaxArtifact: limits.MaxZip,
+		WorkDir: filepath.Join(cfg.StateDir, "tmp"), CommentOnPR: cfg.CommentOnPR, MaxTries: 2, Now: time.Now, Log: log,
 	}
 	s := &controller.Service{GH: gh, Runner: r, Policy: policy(cfg), Workflow: cfg.Workflow,
 		Interval: cfg.PollInterval.D(), BrokenDelay: 15 * time.Minute, Keep: 30 * 24 * time.Hour}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	log.Info("serving", "agent", cfg.Agent, "repo", cfg.Repo, "workflow", cfg.Workflow, "kernel", cfg.Kernel, "check", cfg.CheckName, "userland", cfg.Userland)
+	log.Info("config", "agent", cfg.Agent, "repo", cfg.Repo, "workflow", cfg.Workflow, "kernel", cfg.Kernel, "check", cfg.CheckName, "userland", cfg.Userland)
 	err = s.Run(ctx)
 	if ctx.Err() != nil {
-		log.Info("stopping")
 		return nil
 	}
 	return err

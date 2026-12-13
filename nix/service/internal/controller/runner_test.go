@@ -1,331 +1,174 @@
 package controller
 
 import (
-	"archive/zip"
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
-	"bvflab/internal/board"
-	"bvflab/internal/console"
+	"bvflab/internal/executor"
+	"bvflab/internal/executor/executortest"
 	"bvflab/internal/github"
-	"bvflab/internal/githubtest"
-	"bvflab/internal/kernelimg"
 	"bvflab/internal/state"
 )
 
-func kernelBytes(t *testing.T) []byte {
-	b, err := os.ReadFile("../kernelimg/testdata/9bvf10.head")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return b
+func nothingToTest() error {
+	return &executor.Refusal{Kind: executor.NothingToTest, Title: "No riscv64/9bvf in the build",
+		Detail: "9front-riscv64-abc has no riscv64/9bvf in riscv64.tar.gz"}
 }
 
-func artifactZip(t *testing.T, files map[string][]byte) []byte {
-	z, err := githubtest.ArtifactZip("riscv64.tar.gz", files)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return z
+func unusableKernel() error {
+	return &executor.Refusal{Kind: executor.Unusable, Title: "Kernel unusable",
+		Detail: "riscv64/9bvf from 9front-riscv64-abc: not a RISC-V image header"}
 }
 
-type fakeGH struct {
-	mu        sync.Mutex
-	artifacts []github.Artifact
-	zips      map[int64][]byte
-	checks    map[int64]github.CheckRun // by id, merged updates
-	existing  []github.CheckRunInfo
-	comments  []string
-	reactions []string
-	nextID    int64
-	fail      error // returned by every call when set
-	runs      []github.Run
-	prs       []github.PullRequest
-	issueCmts []github.Comment
-	listed    int
-	downloads int
-}
-
-func (g *fakeGH) err() error { return g.fail }
-
-func (g *fakeGH) ListArtifacts(ctx context.Context, runID int64) ([]github.Artifact, error) {
-	return g.artifacts, g.err()
-}
-
-func (g *fakeGH) DownloadArtifact(ctx context.Context, id int64, w io.Writer, max int64) (int64, error) {
-	if g.fail != nil {
-		return 0, g.fail
-	}
-	g.downloads++
-	z, ok := g.zips[id]
-	if !ok {
-		return 0, errors.New("404")
-	}
-	if int64(len(z)) > max {
-		return 0, errors.New("too big")
-	}
-	n, err := w.Write(z)
-	return int64(n), err
-}
-
-func (g *fakeGH) CreateCheckRun(ctx context.Context, c github.CheckRun) (int64, error) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.fail != nil {
-		return 0, g.fail
-	}
-	if g.checks == nil {
-		g.checks = map[int64]github.CheckRun{}
-	}
-	g.nextID++
-	g.checks[g.nextID] = c
-	return g.nextID, nil
-}
-
-func (g *fakeGH) UpdateCheckRun(ctx context.Context, id int64, c github.CheckRun) error {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.fail != nil {
-		return g.fail
-	}
-	old, ok := g.checks[id]
-	if !ok {
-		return fmt.Errorf("no check run %d", id)
-	}
-	c.HeadSHA, c.Name = old.HeadSHA, old.Name
-	if c.StartedAt == nil {
-		c.StartedAt = old.StartedAt
-	}
-	if c.ExternalID == "" {
-		c.ExternalID = old.ExternalID
-	}
-	g.checks[id] = c
-	return nil
-}
-
-func (g *fakeGH) ListCheckRuns(ctx context.Context, sha, name string) ([]github.CheckRunInfo, error) {
-	var out []github.CheckRunInfo
-	for _, c := range g.existing {
-		if c.HeadSHA == sha && c.Name == name {
-			out = append(out, c)
-		}
-	}
-	return out, g.err()
-}
-
-func (g *fakeGH) CreateIssueComment(ctx context.Context, issue int, body string) (int64, error) {
-	g.comments = append(g.comments, fmt.Sprintf("#%d %s", issue, body))
-	return 1, g.err()
-}
-
-func (g *fakeGH) AddReaction(ctx context.Context, id int64, content string) error {
-	g.reactions = append(g.reactions, fmt.Sprintf("%d:%s", id, content))
-	return g.err()
-}
-
-func (g *fakeGH) ListRuns(ctx context.Context, wf string, f github.RunFilter) ([]github.Run, error) {
-	g.listed++
-	return g.runs, g.err()
-}
-
-func (g *fakeGH) ListOpenPRs(ctx context.Context) ([]github.PullRequest, error) {
-	return g.prs, g.err()
-}
-
-func (g *fakeGH) ListIssueComments(ctx context.Context, since time.Time) ([]github.Comment, error) {
-	return g.issueCmts, g.err()
-}
-
-func (g *fakeGH) only(t *testing.T) github.CheckRun {
-	t.Helper()
-	if len(g.checks) != 1 {
-		t.Fatalf("%d check runs", len(g.checks))
-	}
-	for _, c := range g.checks {
-		return c
-	}
-	panic("unreachable")
-}
-
-type fakeBoard struct {
-	report  board.Report
-	err     error
-	jobs    []board.Job
-	healthy bool
-	recover int
-}
-
-func (b *fakeBoard) Run(ctx context.Context, j board.Job) (board.Report, error) {
-	b.jobs = append(b.jobs, j)
-	if j.RawLog != nil {
-		j.RawLog.Write([]byte("raw console\r\n"))
-	}
-	return b.report, b.err
-}
-
-func (b *fakeBoard) Recover(ctx context.Context) (bool, string) {
-	b.recover++
-	if b.healthy {
-		return true, ""
-	}
-	return false, "no login"
-}
-
-func passReport() board.Report {
-	return board.Report{
-		Result:   console.Result{Verdict: console.Pass, Stage: console.StageKernel, Reason: `kernel printed "bootargs is"`},
-		Lines:    []console.Line{{At: time.Second, Text: "U-Boot 2022.01"}, {At: 20 * time.Second, Text: "bootargs is (tcp, local!device)"}},
-		Duration: 20 * time.Second,
-		Healthy:  true,
-	}
-}
-
-func setup(t *testing.T, kern []byte) (*Runner, *fakeGH, *fakeBoard, *state.State) {
-	files := map[string][]byte{"riscv64/9rva23": []byte("other")}
-	if kern != nil {
-		files["riscv64/9bvf"] = kern
-	}
-	gh := &fakeGH{
-		artifacts: []github.Artifact{
-			{ID: 7, Name: "9front-amd64-abc"},
-			{ID: 8, Name: "9front-riscv64-abc", SizeInBytes: 100},
-		},
-		zips: map[int64][]byte{8: artifactZip(t, files)},
-	}
-	b := &fakeBoard{report: passReport()}
-	dir := t.TempDir()
-	st, _ := state.Load(filepath.Join(dir, "state.json"))
-	r := &Runner{
-		GH: gh, Board: b, State: st,
-		CheckName: "BeagleV-Fire", ArtifactPrefix: "9front-riscv64-", Tarball: "riscv64.tar.gz", Kernel: "riscv64/9bvf",
-		Limits:  limitsForTest,
-		WorkDir: dir, LogDir: filepath.Join(dir, "logs"), MaxTries: 2,
-		Now: func() time.Time { return now },
-	}
-	return r, gh, b, st
-}
-
-func queuedJob(t *testing.T, r *Runner) *state.Job {
-	j := &state.Job{Key: "run:1:1", RunID: 1, Attempt: 1, SHA: "abc", Branch: "main", Event: "push",
-		RunURL: "https://github.com/x/runs/1", State: state.Queued, Created: now}
-	r.State.Put(j)
-	if err := r.Queue(context.Background(), j); err != nil {
-		t.Fatal(err)
-	}
-	return j
+func passing() executor.Report {
+	rep := executortest.PassReport()
+	rep.Title = "Booted in 20s"
+	return rep
 }
 
 func TestQueueCreatesAQueuedCheckRun(t *testing.T) {
-	r, gh, _, _ := setup(t, kernelBytes(t))
+	r, gh, x, rec := setup(t)
 	j := queuedJob(t, r)
 	c := gh.only(t)
 	if j.CheckRunID == 0 || c.Status != "queued" || c.HeadSHA != "abc" || c.Name != "BeagleV-Fire" ||
-		c.ExternalID != "run:1:1" || c.DetailsURL != j.RunURL {
+		c.ExternalID != "run:1:1" || c.DetailsURL != j.RunURL || c.Output.Title != "Waiting for the BeagleV-Fire" {
 		t.Fatalf("%+v %+v", j, c)
+	}
+	if len(x.Inspected) != 1 || x.Inspected[0].Artifact.Name != "9front-riscv64-abc" || string(x.Inspected[0].Data) != zipBytes || len(x.Runs) != 0 {
+		t.Fatalf("the executor saw %+v, ran %d", x.Inspected, len(x.Runs))
+	}
+	if _, err := os.Stat(r.artifactPath(j)); err != nil || j.Artifact != "9front-riscv64-abc" {
+		t.Errorf("the artifact is not kept for the job: %v, %q", err, j.Artifact)
+	}
+	if rec.names() != "announced" {
+		t.Errorf("events %s", rec.names())
 	}
 }
 
 func TestQueueSkipsACommitAlreadyReported(t *testing.T) {
-	r, gh, _, _ := setup(t, kernelBytes(t))
+	r, gh, x, rec := setup(t)
 	gh.existing = []github.CheckRunInfo{{ID: 50, HeadSHA: "abc", Name: "BeagleV-Fire", ExternalID: "run:1:1", Status: "completed", Conclusion: "success"}}
 	j := queuedJob(t, r)
-	if j.State != state.Skipped || len(gh.checks) != 0 {
-		t.Fatalf("%+v, %d check runs", j, len(gh.checks))
+	if j.State != state.Skipped || j.CheckRunID != 50 || len(gh.checks) != 0 || gh.downloads != 0 || len(x.Inspected) != 0 {
+		t.Fatalf("%+v, %d check runs, %d downloads", j, len(gh.checks), gh.downloads)
+	}
+	if rec.names() != "known" {
+		t.Errorf("events %s", rec.names())
 	}
 }
 
 func TestPassingJob(t *testing.T) {
-	r, gh, b, _ := setup(t, kernelBytes(t))
+	r, gh, x, rec := setup(t)
+	x.Report = passing()
 	j := queuedJob(t, r)
 	healthy, err := r.Execute(context.Background(), j)
 	if err != nil || !healthy {
 		t.Fatalf("healthy=%v err=%v", healthy, err)
 	}
-	if len(b.jobs) != 1 || !bytes.Equal(b.jobs[0].Kernel, kernelBytes(t)) || b.jobs[0].Nonce == "" {
-		t.Fatalf("board jobs %+v", b.jobs)
+	if len(x.Runs) != 1 || x.Runs[0].Job != "run:1:1" || x.Runs[0].Artifact.Name != "9front-riscv64-abc" || string(x.Runs[0].Data) != zipBytes {
+		t.Fatalf("runs %+v", x.Runs)
+	}
+	if len(x.Inspected) != 2 {
+		t.Errorf("%d inspections: one to announce, one to test", len(x.Inspected))
 	}
 	c := gh.only(t)
 	if c.Status != "completed" || c.Conclusion != "success" || c.CompletedAt == nil || c.StartedAt == nil {
 		t.Fatalf("%+v", c)
 	}
 	o := c.Output
-	for _, want := range []string{"riscv64/9bvf", "9front-riscv64-abc", "sha256", "bootargs is"} {
+	for _, want := range []string{"**pass** at stage *kernel* after 20.0s", "| artifact | `9front-riscv64-abc` |", "| kernel | `riscv64/9bvf` |",
+		"| sha256 | `5ee1` |", "| size | `1234 bytes` |", "| run | https://github.com/x/runs/1 |", `bootargs is`} {
 		if !strings.Contains(o.Summary, want) {
 			t.Errorf("summary lacks %q:\n%s", want, o.Summary)
 		}
 	}
-	if !strings.Contains(o.Text, "bootargs is (tcp, local!device)") || !strings.Contains(o.Title, "pass") && !strings.Contains(o.Title, "Booted") {
+	if !strings.Contains(o.Text, "bootargs is (tcp, local!device)") || o.Title != "Booted in 20s" {
 		t.Errorf("title %q text %q", o.Title, o.Text)
 	}
-	if j.State != state.Done || j.Verdict != "pass" || j.Finished.IsZero() {
+	if j.State != state.Done || j.Verdict != "pass" || j.Finished.IsZero() || j.Artifact != "" {
 		t.Errorf("%+v", j)
 	}
-	raw, err := os.ReadFile(filepath.Join(r.LogDir, "run-1-1.raw"))
-	if err != nil || string(raw) != "raw console\r\n" {
-		t.Errorf("raw log %q %v", raw, err)
+	if ents, _ := os.ReadDir(r.WorkDir); len(ents) != 0 {
+		t.Errorf("left %v", ents)
 	}
-	if txt, _ := os.ReadFile(filepath.Join(r.LogDir, "run-1-1.txt")); !strings.Contains(string(txt), "bootargs is") {
-		t.Errorf("text log %q", txt)
-	}
-	ents, _ := os.ReadDir(r.WorkDir)
-	for _, e := range ents {
-		if strings.HasSuffix(e.Name(), ".zip") {
-			t.Errorf("left %s", e.Name())
-		}
+	if rec.names() != "announced started finished" {
+		t.Errorf("events %s", rec.names())
 	}
 }
 
 func TestFailingJob(t *testing.T) {
-	r, gh, b, _ := setup(t, kernelBytes(t))
-	b.report.Verdict, b.report.Reason = console.Fail, `kernel printed "panic: fault"`
+	r, gh, x, _ := setup(t)
+	x.Report = executor.Report{Verdict: executor.Fail, Reason: `kernel printed "panic: fault"`, Healthy: true}
 	j := queuedJob(t, r)
 	r.Execute(context.Background(), j)
 	c := gh.only(t)
-	if c.Conclusion != "failure" || !strings.Contains(c.Output.Title, "panic: fault") {
-		t.Fatalf("%+v %+v", c, c.Output)
+	if c.Conclusion != "failure" || !strings.Contains(c.Output.Title, "panic: fault") || j.Verdict != "fail" {
+		t.Fatalf("%+v %+v %+v", c, c.Output, j)
 	}
 	if len(gh.comments) != 0 {
 		t.Error("commented without comment_on_pr")
 	}
 }
 
-// A run without the kernel is not the lab's business: no check run,
-// no comment, nothing.
+// A pass without a title of its own is worded by the controller.
+func TestAPassWithoutATitle(t *testing.T) {
+	r, gh, x, _ := setup(t)
+	x.Report = executortest.PassReport()
+	r.Execute(context.Background(), queuedJob(t, r))
+	if c := gh.only(t); c.Output.Title != "Passed in 20s" {
+		t.Fatalf("%+v", c.Output)
+	}
+}
+
+// What the executor says is worth knowing about the subject goes in a
+// table: it cannot break the table or the comment.
+func TestFactsCannotBreakTheTable(t *testing.T) {
+	r, gh, x, _ := setup(t)
+	x.Facts = []executor.Fact{{Name: "a|b", Value: "x | `y`\nz"}}
+	r.Execute(context.Background(), queuedJob(t, r))
+	s := gh.only(t).Output.Summary
+	if !strings.Contains(s, "| a/b | `x / 'y' z` |\n") {
+		t.Fatalf("%s", s)
+	}
+}
+
+// A run without what the executor tests is not the lab's business: no
+// check run, no comment, nothing.
 func TestNoArtifactOrKernelIsIgnored(t *testing.T) {
-	for name, strip := range map[string]func(*fakeGH){
-		"no kernel":   func(*fakeGH) {},
-		"no artifact": func(gh *fakeGH) { gh.artifacts = gh.artifacts[:1] },
-		"expired":     func(gh *fakeGH) { gh.artifacts[1].Expired = true },
+	for name, strip := range map[string]func(*fakeGH, *executortest.Fake){
+		"nothing to test": func(_ *fakeGH, x *executortest.Fake) { x.InspectErr = nothingToTest() },
+		"no artifact":     func(gh *fakeGH, _ *executortest.Fake) { gh.artifacts = gh.artifacts[:1] },
+		"expired":         func(gh *fakeGH, _ *executortest.Fake) { gh.artifacts[1].Expired = true },
 	} {
 		t.Run(name, func(t *testing.T) {
-			kern := kernelBytes(t)
-			if name == "no kernel" {
-				kern = nil
-			}
-			r, gh, b, _ := setup(t, kern)
-			strip(gh)
+			r, gh, x, rec := setup(t)
+			strip(gh, x)
 			j := queuedJob(t, r)
 			if j.State != state.Skipped || j.CheckRunID != 0 || !strings.Contains(j.Reason, "riscv64") {
 				t.Fatalf("%+v", j)
 			}
-			if len(gh.checks) != 0 || len(gh.comments) != 0 || len(gh.reactions) != 0 || len(b.jobs) != 0 {
-				t.Fatalf("checks %v comments %q reactions %q boots %d", gh.checks, gh.comments, gh.reactions, len(b.jobs))
+			if len(gh.checks) != 0 || len(gh.comments) != 0 || len(gh.reactions) != 0 || len(x.Runs) != 0 {
+				t.Fatalf("checks %v comments %q reactions %q runs %d", gh.checks, gh.comments, gh.reactions, len(x.Runs))
+			}
+			if ents, _ := os.ReadDir(r.WorkDir); len(ents) != 0 {
+				t.Errorf("kept %v", ents)
+			}
+			if rec.names() != "skipped" {
+				t.Errorf("events %s", rec.names())
 			}
 		})
 	}
 }
 
 func TestRetestWithoutKernelIsAnswered(t *testing.T) {
-	r, gh, _, _ := setup(t, nil)
+	r, gh, x, _ := setup(t)
+	x.InspectErr = nothingToTest()
 	j := &state.Job{Key: "run:1:1", RunID: 1, Attempt: 1, SHA: "abc", PR: 5, Comment: 100, State: state.Queued, Created: now}
 	r.State.Put(j)
 	if err := r.Queue(context.Background(), j); err != nil {
@@ -334,142 +177,191 @@ func TestRetestWithoutKernelIsAnswered(t *testing.T) {
 	if len(gh.checks) != 0 || j.State != state.Skipped {
 		t.Fatalf("%+v %v", j, gh.checks)
 	}
-	if len(gh.comments) != 1 || !strings.Contains(gh.comments[0], "no riscv64/9bvf") || strings.Join(gh.reactions, " ") != "100:confused" {
+	if len(gh.comments) != 1 || gh.comments[0] != "#5 BeagleV-Fire lab: cannot retest: 9front-riscv64-abc has no riscv64/9bvf in riscv64.tar.gz." ||
+		strings.Join(gh.reactions, " ") != "100:confused" {
 		t.Fatalf("comments %q reactions %q", gh.comments, gh.reactions)
 	}
 }
 
-func TestQueuedKernelIsNotDownloadedAgain(t *testing.T) {
-	r, gh, b, _ := setup(t, kernelBytes(t))
+func TestQueuedArtifactIsNotDownloadedAgain(t *testing.T) {
+	r, gh, x, _ := setup(t)
 	j := queuedJob(t, r)
 	if _, err := r.Execute(context.Background(), j); err != nil {
 		t.Fatal(err)
 	}
-	if gh.downloads != 1 || len(b.jobs) != 1 || gh.only(t).Conclusion != "success" {
-		t.Fatalf("%d downloads, %d boots", gh.downloads, len(b.jobs))
-	}
-	if ents, _ := filepath.Glob(filepath.Join(r.WorkDir, "kernel-*")); len(ents) != 0 {
-		t.Fatalf("cache left: %v", ents)
+	if gh.downloads != 1 || len(x.Runs) != 1 || gh.only(t).Conclusion != "success" {
+		t.Fatalf("%d downloads, %d runs", gh.downloads, len(x.Runs))
 	}
 }
 
-// The cache is only an optimisation: without it the kernel is
-// downloaded again, and if it is gone by then the check is closed.
-func TestKernelGoneBeforeBoot(t *testing.T) {
-	r, gh, b, _ := setup(t, kernelBytes(t))
+// The kept artifact is only an optimisation: without it the artifact is
+// downloaded again, and if it has expired by then the check is closed.
+func TestArtifactGoneBeforeTheTest(t *testing.T) {
+	r, gh, x, _ := setup(t)
 	j := queuedJob(t, r)
-	os.Remove(r.cachePath(j))
-	if _, err := r.Execute(context.Background(), j); err != nil || gh.downloads != 2 || len(b.jobs) != 1 {
-		t.Fatalf("%v, %d downloads, %d boots", err, gh.downloads, len(b.jobs))
+	os.Remove(r.artifactPath(j))
+	if _, err := r.Execute(context.Background(), j); err != nil || gh.downloads != 2 || len(x.Runs) != 1 || string(x.Runs[0].Data) != zipBytes {
+		t.Fatalf("%v, %d downloads, %d runs", err, gh.downloads, len(x.Runs))
 	}
 
-	r, gh, b, _ = setup(t, kernelBytes(t))
+	r, gh, x, _ = setup(t)
 	j = queuedJob(t, r)
-	os.Remove(r.cachePath(j))
+	os.Remove(r.artifactPath(j))
 	gh.artifacts[1].Expired = true
 	r.Execute(context.Background(), j)
-	if c := gh.only(t); c.Conclusion != "skipped" || len(b.jobs) != 0 || j.State != state.Skipped {
-		t.Fatalf("%+v, %d boots, %+v", c, len(b.jobs), j)
+	if c := gh.only(t); c.Conclusion != "skipped" || len(x.Runs) != 0 || j.State != state.Skipped {
+		t.Fatalf("%+v, %d runs, %+v", c, len(x.Runs), j)
 	}
 }
 
-// A build without the board's kernel is not a failure of the lab or of
-// the kernel: the check run, already announced, ends neutral, not skipped.
-func TestKernelMissingFromTheBuildEndsNeutral(t *testing.T) {
-	r, gh, b, _ := setup(t, kernelBytes(t))
+// The artifact kept before a restart is used if the state remembers it,
+// and replaced if not.
+func TestAnArtifactTheStateDoesNotKnowIsDownloadedAgain(t *testing.T) {
+	r, gh, _, _ := setup(t)
 	j := queuedJob(t, r)
-	os.Remove(r.cachePath(j))
-	r.Kernel = "riscv64/9other"
+	j.Artifact = ""
+	if _, err := r.Execute(context.Background(), j); err != nil || gh.downloads != 2 {
+		t.Fatalf("%v, %d downloads", err, gh.downloads)
+	}
+}
+
+// A build with nothing to test is not a failure of the lab or of the
+// build: the check run, already announced, ends neutral, not skipped.
+func TestNothingToTestAtTheTestEndsNeutral(t *testing.T) {
+	r, gh, x, _ := setup(t)
+	j := queuedJob(t, r)
+	x.InspectErr = nothingToTest()
 	if _, err := r.Execute(context.Background(), j); err != nil {
 		t.Fatal(err)
 	}
-	if c := gh.only(t); c.Conclusion != "neutral" || !strings.Contains(c.Output.Title, "No riscv64/9other") ||
-		len(b.jobs) != 0 || j.State != state.Done {
-		t.Fatalf("%+v %+v, %d boots, %+v", c, c.Output, len(b.jobs), j)
+	if c := gh.only(t); c.Conclusion != "neutral" || c.Output.Title != "No riscv64/9bvf in the build" ||
+		!strings.Contains(c.Output.Summary, "9front-riscv64-abc has no riscv64/9bvf") || len(x.Runs) != 0 || j.State != state.Done {
+		t.Fatalf("%+v %+v, %d runs, %+v", c, c.Output, len(x.Runs), j)
 	}
 }
 
-func TestSweepRemovesStaleKernels(t *testing.T) {
-	r, _, _, _ := setup(t, kernelBytes(t))
+func TestSweepRemovesStaleArtifacts(t *testing.T) {
+	r, _, _, _ := setup(t)
 	j := queuedJob(t, r)
-	stale := filepath.Join(r.WorkDir, "kernel-run-9-1")
-	os.WriteFile(stale, []byte("x"), 0600)
+	var stale []string
+	for _, n := range []string{"artifact-run-9-1.zip", "artifact-123.part", "kernel-run-9-1", "userland-run-9-1"} {
+		stale = append(stale, filepath.Join(r.WorkDir, n))
+		os.WriteFile(stale[len(stale)-1], []byte("x"), 0600)
+	}
+	other := filepath.Join(r.WorkDir, "other")
+	os.WriteFile(other, []byte("x"), 0600)
 	r.Sweep()
-	if _, err := os.Stat(stale); err == nil {
-		t.Error("stale kernel kept")
+	for _, f := range stale {
+		if _, err := os.Stat(f); err == nil {
+			t.Errorf("kept %s", f)
+		}
 	}
-	if _, err := os.Stat(r.cachePath(j)); err != nil {
-		t.Error("pending kernel removed")
+	if _, err := os.Stat(r.artifactPath(j)); err != nil {
+		t.Error("pending artifact removed")
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Error("removed what is not an artifact")
 	}
 }
 
-func TestNotABootableKernelFails(t *testing.T) {
-	r, gh, b, _ := setup(t, []byte(strings.Repeat("x", 100)))
+// What is wrong with the build is the build's failure: it does not use
+// a try, and the executor is not asked to run it.
+func TestAnUnusableArtifactFails(t *testing.T) {
+	r, gh, x, _ := setup(t)
+	x.InspectErr = unusableKernel()
 	j := queuedJob(t, r)
-	r.Execute(context.Background(), j)
-	if c := gh.only(t); c.Conclusion != "failure" || !strings.Contains(c.Output.Summary, "RISC-V image header") {
-		t.Fatalf("%+v %+v", c, c.Output)
+	if gh.only(t).Status != "queued" {
+		t.Fatal("an artifact that cannot be tested is announced as any other")
 	}
-	if len(b.jobs) != 0 {
-		t.Fatal("booted it")
+	healthy, err := r.Execute(context.Background(), j)
+	if err != nil || !healthy {
+		t.Fatalf("healthy=%v err=%v", healthy, err)
+	}
+	c := gh.only(t)
+	if c.Conclusion != "failure" || c.Output.Title != "Kernel unusable" || !strings.Contains(c.Output.Summary, "RISC-V image header") ||
+		len(x.Runs) != 0 || j.Tries != 0 || j.State != state.Done || j.Verdict != "fail" {
+		t.Fatalf("%+v %+v, %d runs, %+v", c, c.Output, len(x.Runs), j)
+	}
+	if ents, _ := os.ReadDir(r.WorkDir); len(ents) != 0 {
+		t.Errorf("left %v", ents)
 	}
 }
 
 func TestInfraIsRetriedThenNeutral(t *testing.T) {
-	r, gh, b, _ := setup(t, kernelBytes(t))
-	b.report.Verdict, b.report.Reason = console.Infra, "U-Boot did not run this job's ci.scr"
+	r, gh, x, rec := setup(t)
+	x.Report = executor.Report{Verdict: executor.Infra, Reason: "U-Boot did not run this job's ci.scr", Healthy: true}
 	j := queuedJob(t, r)
 	r.Execute(context.Background(), j)
 	if j.State != state.Queued || j.Tries != 1 {
 		t.Fatalf("after one try: %+v", j)
 	}
-	if c := gh.only(t); c.Status != "queued" {
-		t.Fatalf("%+v", c)
+	if c := gh.only(t); c.Status != "queued" || c.Output.Title != "Retrying" || !strings.Contains(c.Output.Summary, "ci.scr") {
+		t.Fatalf("%+v %+v", c, c.Output)
+	}
+	if _, err := os.Stat(r.artifactPath(j)); err != nil {
+		t.Error("the artifact is not kept for the next try")
 	}
 	r.Execute(context.Background(), j)
-	if j.State != state.Done || j.Tries != 2 {
+	if j.State != state.Done || j.Tries != 2 || j.Verdict != "infra" {
 		t.Fatalf("after two: %+v", j)
 	}
-	if c := gh.only(t); c.Conclusion != "neutral" || !strings.Contains(c.Output.Summary, "ci.scr") {
+	if c := gh.only(t); c.Conclusion != "neutral" || !strings.Contains(c.Output.Summary, "ci.scr") || !strings.HasPrefix(c.Output.Title, "Lab problem: ") {
+		t.Fatalf("%+v %+v", c, c.Output)
+	}
+	if gh.downloads != 1 {
+		t.Errorf("%d downloads", gh.downloads)
+	}
+	if rec.names() != "announced started retry started finished" {
+		t.Errorf("events %s", rec.names())
+	}
+}
+
+// An artifact that could not be read says nothing against the build,
+// and the test bed was not used: it is the lab's trouble, and a try.
+func TestTroubleReadingTheArtifactIsInfra(t *testing.T) {
+	r, gh, x, _ := setup(t)
+	x.InspectErr = errors.New("open artifact: permission denied")
+	j := queuedJob(t, r)
+	healthy, err := r.Execute(context.Background(), j)
+	if err != nil || !healthy || j.State != state.Queued || j.Tries != 1 || len(x.Runs) != 0 {
+		t.Fatalf("healthy=%v err=%v %+v, %d runs", healthy, err, j, len(x.Runs))
+	}
+	r.Execute(context.Background(), j)
+	if c := gh.only(t); c.Conclusion != "neutral" || !strings.Contains(c.Output.Title, "permission denied") || j.State != state.Done {
 		t.Fatalf("%+v %+v", c, c.Output)
 	}
 }
 
-func TestBoardErrorIsInfra(t *testing.T) {
-	r, gh, b, _ := setup(t, kernelBytes(t))
-	b.report, b.err = board.Report{}, errors.New("board stage: no route to host")
-	r.MaxTries = 1
-	j := queuedJob(t, r)
-	healthy, err := r.Execute(context.Background(), j)
-	if err != nil || healthy {
-		t.Fatalf("healthy=%v err=%v", healthy, err)
-	}
-	if c := gh.only(t); c.Conclusion != "neutral" || !strings.Contains(c.Output.Summary, "no route to host") {
-		t.Fatalf("%+v %+v", c, c.Output)
-	}
-}
-
-// The kernel booted; a failing plug on the way back to Linux says
-// nothing against it.
-func TestVerdictStandsWhenTheWayBackToLinuxFails(t *testing.T) {
-	r, gh, b, _ := setup(t, kernelBytes(t))
-	b.err = errors.New("power off: plug unreachable")
-	j := queuedJob(t, r)
-	healthy, err := r.Execute(context.Background(), j)
-	if err != nil || healthy {
-		t.Fatalf("healthy=%v err=%v", healthy, err)
-	}
-	if c := gh.only(t); c.Conclusion != "success" || !strings.Contains(c.Output.Summary, "plug unreachable") {
-		t.Fatalf("%+v %+v", c, c.Output)
-	}
-	if j.State != state.Done || len(b.jobs) != 1 {
-		t.Errorf("%+v, %d boots", j, len(b.jobs))
+// The contract: Run's error is the end of its context, nothing else.
+// An executor that says otherwise has failed, and the test bed is in doubt.
+func TestAnExecutorBreakingTheContractIsInfra(t *testing.T) {
+	for name, tt := range map[string]struct {
+		rep    executor.Report
+		err    error
+		reason string
+	}{
+		"error":         {executortest.PassReport(), errors.New("boom"), "executor: boom"},
+		"no verdict":    {executor.Report{Verdict: "maybe", Healthy: true}, nil, `executor report: verdict "maybe"`},
+		"no reason":     {executor.Report{Verdict: executor.Fail, Healthy: true}, nil, "executor report: verdict fail without a reason"},
+		"log in a loop": {executor.Report{Verdict: executor.Pass, Log: []executor.Line{{At: time.Second}, {At: 0}}}, nil, "executor report: log line 1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, gh, x, _ := setup(t)
+			x.Report, x.RunErr = tt.rep, tt.err
+			r.MaxTries = 1
+			healthy, err := r.Execute(context.Background(), queuedJob(t, r))
+			if c := gh.only(t); err != nil || healthy || c.Conclusion != "neutral" || !strings.Contains(c.Output.Summary, tt.reason) {
+				t.Fatalf("healthy=%v err=%v %+v %+v", healthy, err, c, c.Output)
+			}
+		})
 	}
 }
 
 func TestUnhealthyAfterJob(t *testing.T) {
-	r, _, b, _ := setup(t, kernelBytes(t))
-	b.report.Healthy, b.report.Health = false, "no login"
+	r, gh, x, _ := setup(t)
+	rep := passing()
+	rep.Healthy, rep.Health = false, "no login"
+	x.Report = rep
 	j := queuedJob(t, r)
 	healthy, err := r.Execute(context.Background(), j)
 	if err != nil || healthy {
@@ -478,24 +370,59 @@ func TestUnhealthyAfterJob(t *testing.T) {
 	if j.State != state.Done {
 		t.Errorf("the verdict stands: %+v", j)
 	}
+	if c := gh.only(t); c.Conclusion != "success" || !strings.Contains(c.Output.Summary, "The BeagleV-Fire did not come back up afterwards: no login") {
+		t.Errorf("%+v", c.Output)
+	}
 }
 
 func TestGitHubErrorLeavesTheJobToResume(t *testing.T) {
-	r, gh, b, _ := setup(t, kernelBytes(t))
+	r, gh, x, _ := setup(t)
 	j := queuedJob(t, r)
 	gh.fail = errors.New("502")
 	_, err := r.Execute(context.Background(), j)
 	if err == nil {
 		t.Fatal("no error")
 	}
-	if !j.Pending() || len(b.jobs) != 0 {
-		t.Fatalf("%+v, %d boots", j, len(b.jobs))
+	if !j.Pending() || len(x.Runs) != 0 || j.Tries != 0 {
+		t.Fatalf("%+v, %d runs", j, len(x.Runs))
+	}
+}
+
+// The context that ends the test leaves the job running, to be resumed
+// by the next start.
+func TestTheContextEndsTheTestWithoutAVerdict(t *testing.T) {
+	r, gh, x, rec := setup(t)
+	j := queuedJob(t, r)
+	ctx, cancel := context.WithCancel(context.Background())
+	x.OnRun = func(context.Context, executor.Request) { cancel() }
+	if _, err := r.Execute(ctx, j); !errors.Is(err, context.Canceled) {
+		t.Fatalf("%v", err)
+	}
+	if c := gh.only(t); j.State != state.Running || j.Tries != 1 || c.Status != "in_progress" || strings.Contains(rec.names(), "finished") {
+		t.Fatalf("%+v %+v", j, c)
+	}
+}
+
+// What GitHub does not take at the end is not the test's: the job is done,
+// and the loss is made known.
+func TestAReportGitHubDoesNotTakeIsLogged(t *testing.T) {
+	r, gh, x, rec := setup(t)
+	j := queuedJob(t, r)
+	x.OnRun = func(context.Context, executor.Request) { gh.fail = errors.New("502") }
+	if _, err := r.Execute(context.Background(), j); err != nil {
+		t.Fatal(err)
+	}
+	if j.State != state.Done || gh.checks[j.CheckRunID].Status != "in_progress" {
+		t.Fatalf("%+v %+v", j, gh.checks[j.CheckRunID])
+	}
+	if l := rec.find("unreported", "job=run:1:1", "state=done", "err=502"); !strings.HasPrefix(l, "error ") {
+		t.Fatalf("events %q", rec.lines)
 	}
 }
 
 func TestRetestRepliesOnThePR(t *testing.T) {
-	r, gh, b, _ := setup(t, kernelBytes(t))
-	b.report.Verdict, b.report.Reason = console.Fail, "panic"
+	r, gh, x, _ := setup(t)
+	x.Report = executor.Report{Verdict: executor.Fail, Reason: "panic", Healthy: true}
 	j := &state.Job{Key: "retest:100", RunID: 1, SHA: "abc", PR: 5, Comment: 100, State: state.Queued, Created: now}
 	r.State.Put(j)
 	if err := r.Queue(context.Background(), j); err != nil {
@@ -505,15 +432,33 @@ func TestRetestRepliesOnThePR(t *testing.T) {
 		t.Errorf("reactions %q", gh.reactions)
 	}
 	r.Execute(context.Background(), j)
-	if len(gh.comments) != 1 || !strings.HasPrefix(gh.comments[0], "#5 ") || !strings.Contains(gh.comments[0], "fail") {
+	if len(gh.comments) != 1 || !strings.HasPrefix(gh.comments[0], "#5 BeagleV-Fire lab, abc: **fail** — Failed: panic\n\n") {
 		t.Fatalf("comments %q", gh.comments)
 	}
 }
 
+func TestACourtesyThatFailsDoesNotStopTheJob(t *testing.T) {
+	r, gh, _, rec := setup(t)
+	j := &state.Job{Key: "retest:100", RunID: 1, SHA: "abc", PR: 5, Comment: 100, State: state.Queued, Created: now}
+	r.State.Put(j)
+	gh.fail = nil
+	r.GH = &reactionFails{gh}
+	if err := r.Queue(context.Background(), j); err != nil || j.CheckRunID == 0 {
+		t.Fatalf("%v %+v", err, j)
+	}
+	if rec.names() != "reaction-failed announced" {
+		t.Errorf("events %s", rec.names())
+	}
+}
+
+type reactionFails struct{ *fakeGH }
+
+func (reactionFails) AddReaction(context.Context, int64, string) error { return errors.New("403") }
+
 func TestCommentOnPRFailures(t *testing.T) {
-	r, gh, b, _ := setup(t, kernelBytes(t))
+	r, gh, x, _ := setup(t)
 	r.CommentOnPR = true
-	b.report.Verdict, b.report.Reason = console.Fail, "panic"
+	x.Report = executor.Report{Verdict: executor.Fail, Reason: "panic", Healthy: true}
 	j := queuedJob(t, r)
 	j.PR = 9
 	r.Execute(context.Background(), j)
@@ -522,50 +467,8 @@ func TestCommentOnPRFailures(t *testing.T) {
 	}
 }
 
-func TestAnswerRejectedRetest(t *testing.T) {
-	r, gh, _, _ := setup(t, kernelBytes(t))
-	j := &state.Job{Key: "retest:103", PR: 6, Comment: 103, State: state.Skipped, Reason: "no completed run"}
-	if err := r.Answer(context.Background(), j); err != nil {
-		t.Fatal(err)
-	}
-	if len(gh.comments) != 1 || !strings.Contains(gh.comments[0], "no completed run") || strings.Join(gh.reactions, " ") != "103:confused" {
-		t.Fatalf("%q %q", gh.comments, gh.reactions)
-	}
-}
-
-func TestSupersededCheckRunIsSkipped(t *testing.T) {
-	r, gh, _, _ := setup(t, kernelBytes(t))
-	j := queuedJob(t, r)
-	j.State, j.Reason = state.Superseded, "superseded by run:2:1"
-	if err := r.Close(context.Background(), j); err != nil {
-		t.Fatal(err)
-	}
-	if c := gh.only(t); c.Conclusion != "skipped" || !strings.Contains(c.Output.Summary, "run:2:1") {
-		t.Fatalf("%+v", c)
-	}
-}
-
-func TestConsoleTextKeepsTheTailWithinGitHubsLimit(t *testing.T) {
-	var ls []console.Line
-	for i := range 5000 {
-		ls = append(ls, console.Line{At: time.Duration(i) * time.Millisecond, Text: fmt.Sprintf("line %d %s", i, strings.Repeat("x", 40))})
-	}
-	s := consoleText(ls)
-	if len(s) > github.MaxOutputBytes || !strings.HasPrefix(s, "(") || !strings.Contains(s, "\n```\n") ||
-		!strings.HasSuffix(s, "line 4999 "+strings.Repeat("x", 40)+"\n```\n") {
-		t.Fatalf("%d bytes: %.200q ... %q", len(s), s, s[len(s)-80:])
-	}
-}
-
-func TestConsoleTextCannotEndTheCodeBlock(t *testing.T) {
-	s := consoleText([]console.Line{{At: time.Second, Text: "a ``` b"}})
-	if strings.Count(s, "```") != 2 {
-		t.Fatalf("%q", s)
-	}
-}
-
 func TestCommentOnPRIsOnlyForFailures(t *testing.T) {
-	r, gh, _, _ := setup(t, kernelBytes(t))
+	r, gh, _, _ := setup(t)
 	r.CommentOnPR = true
 	j := queuedJob(t, r)
 	j.PR = 9
@@ -575,53 +478,50 @@ func TestCommentOnPRIsOnlyForFailures(t *testing.T) {
 	}
 }
 
-var limitsForTest = kernelimg.Limits{MaxZip: 1 << 20, MaxTarball: 1 << 20, MaxKernel: 1 << 20, MaxEntries: 100}
-
-func TestUserlandJobSendsTheTarball(t *testing.T) {
-	r, gh, b, _ := setup(t, kernelBytes(t))
-	r.Userland = true
-	b.report.Stage = console.StageTests
-	j := queuedJob(t, r)
-	if _, err := r.Execute(context.Background(), j); err != nil {
+func TestAnswerRejectedRetest(t *testing.T) {
+	r, gh, _, _ := setup(t)
+	j := &state.Job{Key: "retest:103", PR: 6, Comment: 103, State: state.Skipped, Reason: "no completed run"}
+	if err := r.Answer(context.Background(), j); err != nil {
 		t.Fatal(err)
 	}
-	if len(b.jobs) != 1 {
-		t.Fatalf("%d boots", len(b.jobs))
-	}
-	bj := b.jobs[0]
-	zr, err := zip.NewReader(bytes.NewReader(gh.zips[8]), int64(len(gh.zips[8])))
-	if err != nil {
-		t.Fatal(err)
-	}
-	f, err := zr.Open("riscv64.tar.gz")
-	if err != nil {
-		t.Fatal(err)
-	}
-	tarball, _ := io.ReadAll(f)
-	if !bytes.Equal(bj.Userland, tarball) || !bytes.Equal(bj.Kernel, kernelBytes(t)) {
-		t.Fatalf("%d userland bytes", len(bj.Userland))
-	}
-	if gh.downloads != 1 {
-		t.Errorf("%d downloads", gh.downloads)
-	}
-	if c := gh.only(t); c.Conclusion != "success" || !strings.Contains(c.Output.Title, "userland tests") {
-		t.Errorf("%+v %+v", c, c.Output)
-	}
-	if ents, _ := filepath.Glob(filepath.Join(r.WorkDir, "userland-*")); len(ents) != 0 {
-		t.Errorf("left %v", ents)
+	if len(gh.comments) != 1 || gh.comments[0] != "#6 BeagleV-Fire lab: cannot retest: no completed run." || strings.Join(gh.reactions, " ") != "103:confused" {
+		t.Fatalf("%q %q", gh.comments, gh.reactions)
 	}
 }
 
-// A kernel cached before userland tests were turned on is fetched
-// again for its tarball.
-func TestUserlandWithoutACachedTarballDownloadsAgain(t *testing.T) {
-	r, gh, b, _ := setup(t, kernelBytes(t))
+func TestSupersededCheckRunIsSkipped(t *testing.T) {
+	r, gh, _, rec := setup(t)
 	j := queuedJob(t, r)
-	r.Userland = true
-	if _, err := r.Execute(context.Background(), j); err != nil {
+	j.State, j.Reason = state.Superseded, "superseded by run:2:1"
+	if err := r.Close(context.Background(), j); err != nil {
 		t.Fatal(err)
 	}
-	if gh.downloads != 2 || len(b.jobs) != 1 || len(b.jobs[0].Userland) == 0 {
-		t.Fatalf("%d downloads, %d boots", gh.downloads, len(b.jobs))
+	if c := gh.only(t); c.Conclusion != "skipped" || c.Output.Title != "Not tested" || !strings.Contains(c.Output.Summary, "run:2:1") {
+		t.Fatalf("%+v", c)
+	}
+	if ents, _ := os.ReadDir(r.WorkDir); len(ents) != 0 || j.Artifact != "" {
+		t.Errorf("kept %v for %q", ents, j.Artifact)
+	}
+	if l := rec.find("superseded", "job=run:1:1", "state=superseded"); l == "" {
+		t.Errorf("events %q", rec.lines)
+	}
+}
+
+func TestConsoleTextKeepsTheTailWithinGitHubsLimit(t *testing.T) {
+	var ls []executor.Line
+	for i := range 5000 {
+		ls = append(ls, executor.Line{At: time.Duration(i) * time.Millisecond, Text: fmt.Sprintf("line %d %s", i, strings.Repeat("x", 40))})
+	}
+	s := consoleText(ls)
+	if len(s) > github.MaxOutputBytes || !strings.HasPrefix(s, "(") || !strings.Contains(s, "\n```\n") ||
+		!strings.HasSuffix(s, "line 4999 "+strings.Repeat("x", 40)+"\n```\n") {
+		t.Fatalf("%d bytes: %.200q ... %q", len(s), s, s[len(s)-80:])
+	}
+}
+
+func TestConsoleTextCannotEndTheCodeBlock(t *testing.T) {
+	s := consoleText([]executor.Line{{At: time.Second, Text: "a ``` b"}})
+	if strings.Count(s, "```") != 2 {
+		t.Fatalf("%q", s)
 	}
 }

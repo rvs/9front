@@ -53,9 +53,10 @@ to the lab host and what else runs there.
 ## Found, not fixed
 
 - A GitHub failure at report time loses the verdict.  `finish` in
-  `internal/lab/runner.go` saves the job as done and then reports to
-  GitHub; if that fails, the error is logged and the check run stays in
-  progress.  The report should be saved, and retried until it is made.
+  `internal/controller/runner.go` saves the job as done and then
+  reports to GitHub; if that fails, the `unreported` event is logged and
+  the check run stays in progress.  The report should be saved, and
+  retried until it is made.
 - `nixy 9p` refuses to create append-only and exclusive-use files.
   Glenda's profile runs `webcookies`, which wants the lock file
   `L.webcookies`, an exclusive-use file, so it prints "cannot acquire jar
