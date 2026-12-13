@@ -216,6 +216,9 @@ for each `.t` fragment, in the files `soc_test.go`, `smp_test.go`,
 `QTEST_ROOT`).  `-keep` leaves each test's console log, device tree and
 ELF in a directory; `-strict` (`QTEST_STRICT`) fails a test whose
 `qemu-system-riscv64`, `dtc` or kernel is missing instead of skipping it.
+`-qemu` names the QEMU to run: it must be 8.2 or later, and an older one
+(Ubuntu 22.04's is 6.2) is skipped, or fails under `-strict`, with that
+said, instead of failing each test on an option it does not know.
 `handoff` is skipped unless the `opensbi` package's `fw_dynamic.bin`
 is there.  The tests run in parallel, `-vms` of them (half the CPUs, at
 most four) at once, which takes 103 to 113 s on 16 CPUs (three runs)

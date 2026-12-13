@@ -85,6 +85,46 @@ func needfile(t *testing.T, name string) {
 	}
 }
 
+var (
+	qemuOnce sync.Once
+	qemuErr  error
+)
+
+// qemuUsable says whether -qemu is a QEMU that the tests can use: the
+// CPU properties and machine options they set came with 8.2.  Older
+// ones fail every test on an option they do not know.
+func qemuUsable() error {
+	qemuOnce.Do(func() {
+		if _, err := exec.LookPath(*binary); err != nil {
+			qemuErr = err
+			return
+		}
+		out, err := exec.Command(*binary, "--version").Output()
+		if err != nil {
+			qemuErr = fmt.Errorf("%s --version: %v", *binary, err)
+			return
+		}
+		major, minor, ok := qemuVersion(string(out))
+		if !ok {
+			first, _, _ := strings.Cut(string(out), "\n")
+			qemuErr = fmt.Errorf("%s: cannot tell its version from %q", *binary, first)
+		} else if major < 8 || major == 8 && minor < 2 {
+			qemuErr = fmt.Errorf("%s is QEMU %d.%d, the tests need 8.2 or later (-qemu names another)", *binary, major, minor)
+		}
+	})
+	return qemuErr
+}
+
+// qemuVersion reads the first line of qemu's --version.
+func qemuVersion(out string) (major, minor int, ok bool) {
+	v, found := strings.CutPrefix(out, "QEMU emulator version ")
+	if !found {
+		return 0, 0, false
+	}
+	n, err := fmt.Sscanf(v, "%d.%d", &major, &minor)
+	return major, minor, err == nil && n == 2
+}
+
 // boot starts the machine m on the named kernel and returns its
 // console.  The machine is killed when the test ends; if the test
 // failed, the end of the console is logged.  The test runs in parallel
@@ -107,7 +147,7 @@ func start(t *testing.T, kernel string, m qemu.Machine) *C {
 	if *root == "" {
 		need(t, "no kernels: give -root or set QTEST_ROOT")
 	}
-	if _, err := exec.LookPath(*binary); err != nil {
+	if err := qemuUsable(); err != nil {
 		need(t, "%v", err)
 	}
 	if m.DTS != nil {
