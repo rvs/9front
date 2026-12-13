@@ -173,8 +173,8 @@ need no hardware:
   boundary (`boundary_test.go` fails if a side imports the other);
 - `internal/integration`: the real GitHub client against a fake GitHub
   server, with the real `boardexec` over a fake board;
-- `qtest`: the QEMU tests of the kernels, which skip unless given `-root`
-  (see "The tests as Go tests" below).
+- `qtest`: the QEMU tests of the kernels and the smoke test, which skip
+  unless given `-root` or `-rootfs` (see "The tests as Go tests" below).
 
 ## QEMU
 
@@ -226,6 +226,20 @@ against 199 s one at a time; more machines at once finish no sooner (93 s
 with 8 or 16) and make the harts of a loaded host print out of step.
 `ForkWake` and `MaxionSMP`, which time how the harts share the CPU, run
 alone first.
+
+`TestSmoke` is the riscv64 part of `.github/ci/smoke.sh`, not a
+fragment.  Given `-rootfs FILE` (`QTEST_ROOTFS`), the complete root that
+the CI packs as `root-riscv64.tar.gz`, it unpacks the root once for each
+of `9rva23` and `9rva23cpuwait`, writes cpurc's last hook
+(`cfg/9/cpustart`) as the script does, boots the kernel on that root
+over QEMU's virtio-9p with the devices of `.github/ci/qemu`, and waits
+for `BATCH-PASS`.  `BATCH-FAIL`, a panic, the machine ending or 15 minutes
+without it fail the test.  The smoke test dials example.com, so it needs
+the network.  On `fake-root-v0.0.1` (the v0.0.1 release's kernels) both
+pass in 27 s, in parallel; with the smoke script changed to fail, both
+fail at `BATCH-FAIL`.  The other architectures of `smoke.sh` and the
+launcher `.github/ci/qemu` (386, amd64, arm64; KVM, kitty) are still
+shell.
 
 A test says what its fragment said, in Go:
 

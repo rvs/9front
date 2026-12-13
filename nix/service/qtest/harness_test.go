@@ -53,6 +53,7 @@ func slot(t *testing.T) {
 // The kernels: riscv64/<name> in the CI's tarball.
 const (
 	rva23         = "9rva23"
+	rva23cpuwait  = "9rva23cpuwait"
 	rva20         = "9rva20"
 	maxion        = "9maxion"
 	maxioncpuwait = "9maxioncpuwait"
@@ -147,6 +148,20 @@ func start(t *testing.T, kernel string, m qemu.Machine) *C {
 	if *root == "" {
 		need(t, "no kernels: give -root or set QTEST_ROOT")
 	}
+	usable(t, m)
+	// The stat also tells go test's cache when the kernel is new.
+	m.Kernel = filepath.Join(*root, "riscv64", kernel)
+	if _, err := os.Stat(m.Kernel); err != nil {
+		t.Fatal(err)
+	}
+	vm := launch(t, m)
+	return &C{expect.NewC(t, vm.Session), t}
+}
+
+// usable skips the test, or fails it under -strict, unless the tools
+// that the machine m needs are there.
+func usable(t *testing.T, m qemu.Machine) {
+	t.Helper()
 	if err := qemuUsable(); err != nil {
 		need(t, "%v", err)
 	}
@@ -155,13 +170,14 @@ func start(t *testing.T, kernel string, m qemu.Machine) *C {
 			need(t, "%v", err)
 		}
 	}
-	// The stat also tells go test's cache when the kernel is new.
-	m.Kernel = filepath.Join(*root, "riscv64", kernel)
-	if _, err := os.Stat(m.Kernel); err != nil {
-		t.Fatal(err)
-	}
+}
+
+// launch starts m, which names its kernel.  The machine is killed when
+// the test ends; if the test failed, the end of its console is logged.
+func launch(t *testing.T, m qemu.Machine) *qemu.VM {
+	t.Helper()
 	m.Binary = *binary
-	m.Name = t.Name()
+	m.Name = strings.ReplaceAll(t.Name(), "/", "-")
 	m.Dir = t.TempDir()
 	if *keep != "" {
 		m.Dir = *keep
@@ -187,7 +203,7 @@ func start(t *testing.T, kernel string, m qemu.Machine) *C {
 				strings.Join(vm.Cmd, " "), strings.ReplaceAll(vm.Console(), "\r", ""), vm.Stderr())
 		}
 	})
-	return &C{expect.NewC(t, vm.Session), t}
+	return vm
 }
 
 // reg is the property that dtc prints for a node's address and size,

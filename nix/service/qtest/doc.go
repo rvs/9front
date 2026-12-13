@@ -3,6 +3,7 @@
 // drives the console, and fails at the line that waited in vain.
 //
 //	go test ./qtest -root DIR [-run NAME] [-keep DIR] [-strict] [-vms N]
+//	go test ./qtest -rootfs FILE -run Smoke
 //
 // DIR holds riscv64/9rva23, riscv64/9rva20, riscv64/9maxion and
 // riscv64/9maxioncpuwait, as the CI's kernel tarball unpacks.  The
@@ -10,6 +11,11 @@
 // edit the device tree, dtc.  A test that lacks what it needs is
 // skipped, or fails under -strict, which the CI uses so that a missing
 // tool is not a pass.
+//
+// TestSmoke is the riscv64 job of .github/ci/smoke.sh.  FILE is the
+// complete root that the CI packs, root-riscv64.tar.gz: the test unpacks
+// it, boots 9rva23 and 9rva23cpuwait on it and waits for glenda's smoke
+// script to say BATCH-PASS.  It needs the network.
 //
 // -keep DIR leaves, for each test, what it booted: the console log, and
 // the device tree and the kernel's ELF where it made them.
