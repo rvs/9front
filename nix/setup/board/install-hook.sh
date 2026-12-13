@@ -16,7 +16,7 @@ fi
 # the text follows a 64-byte header and an 8-byte length table
 tail -c +73 $fw/boot.scr.stock | cmp - stock.cmd
 cat hook.cmd stock.cmd >boot.cmd
-mkimage -A riscv -O linux -T script -C none -n 'nix hook' -d boot.cmd boot.scr.new
+mkimage -A riscv -O linux -T script -C none -n 'nixy hook' -d boot.cmd boot.scr.new
 cp boot.scr.new $fw/boot.scr.tmp
 sync
 mv $fw/boot.scr.tmp $fw/boot.scr

@@ -1,7 +1,7 @@
 #!/bin/sh
-# Setup of the nix controller on the trusted machine that holds the
+# Setup of the nixy controller on the trusted machine that holds the
 # GitHub App's key.  Run as root from this directory:
-#	sh install.sh bvf-lab-binary app.pem tailcat tailcat-key.json \
+#	sh install.sh nixy app.pem tailcat tailcat-key.json \
 #		'aifoundry1 ssh-ed25519 AAAA...'
 # The last argument is the agent host's ssh host key, as a known_hosts
 # line.  Idempotent; prints the public key for the agent's install.sh.
@@ -10,8 +10,8 @@ cd "$(dirname "$0")"
 [ $# -eq 5 ] || { sed -n '2,7p' "$0" >&2; exit 2; }
 bin=$1 pem=$2 tailcat=$3 tckey=$4 hostkey=$5
 
-if [ -e /usr/local/bin/nix ] && ! cmp -s "$bin" /usr/local/bin/nix; then
-	echo "install.sh: /usr/local/bin/nix already exists and differs; inspect it before replacing it" >&2
+if [ -e /usr/local/bin/nixy ] && ! cmp -s "$bin" /usr/local/bin/nixy; then
+	echo "install.sh: /usr/local/bin/nixy already exists and differs; inspect it before replacing it" >&2
 	exit 1
 fi
 
@@ -21,7 +21,7 @@ getent passwd bvflab >/dev/null || useradd --system --gid bvflab \
 install -d -o root -g bvflab -m 0750 /etc/bvf-lab
 install -d -o bvflab -g bvflab -m 0750 /var/lib/bvf-lab
 
-install -m 0755 "$bin" /usr/local/bin/nix
+install -m 0755 "$bin" /usr/local/bin/nixy
 install -m 0755 "$tailcat" /usr/local/bin/tailcat
 install -d -o bvflab -g bvflab -m 0700 /var/lib/bvf-lab/.config /var/lib/bvf-lab/.config/tailcat \
 	/var/lib/bvf-lab/.config/tailcat/keys

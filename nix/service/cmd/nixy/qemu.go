@@ -10,9 +10,9 @@ import (
 )
 
 // runQemu is the CI's launcher, .github/ci/qemu, of the checkout that
-// holds the current directory: `nix qemu [-riscv64 ...]` runs it with
+// holds the current directory: `nixy qemu [-riscv64 ...]` runs it with
 // the flags, and ROOT, KERNEL, MEM, SMP, SERIAL and SERVICE override
-// its defaults.  It replaces nix, so exits with QEMU's status.
+// its defaults.  It replaces nixy, so exits with QEMU's status.
 func runQemu(args []string) error {
 	top, err := os.Getwd()
 	if err != nil {

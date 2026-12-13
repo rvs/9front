@@ -1,14 +1,14 @@
 [Unit]
-Description=nix: serve the current job's root to the board
+Description=nixy: serve the current job's root to the board
 Requires=bvf-lab-9p.socket
 
 [Service]
 User=bvflab
 Group=bvflab
-ExecStart=/usr/local/bin/nix 9p /var/lib/bvf-lab/userland/root
+ExecStart=/usr/local/bin/nixy 9p /var/lib/bvf-lab/userland/root
 Restart=on-failure
 
-# The tree is a pull request's.  nix 9p serves it through an
+# The tree is a pull request's.  nixy 9p serves it through an
 # os.Root, so nothing outside is reachable whatever symlinks it has;
 # the sandbox is the second fence: the server sees nothing of the lab
 # but the userland directory.

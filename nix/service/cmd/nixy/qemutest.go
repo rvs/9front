@@ -14,7 +14,7 @@ import (
 )
 
 // runQemuTest is the CI's qemutest.sh, of the checkout that holds the
-// current directory: `nix qemutest [-o dir] [-j n] [-list] kernel
+// current directory: `nixy qemutest [-o dir] [-j n] [-list] kernel
 // [test ...]` boots a riscv64 kernel in QEMU once per test fragment in
 // its .github/ci/qemutest and drives its console.  It exits 1 if any
 // test fails.
@@ -24,7 +24,7 @@ func runQemuTest(args []string) error {
 	jobs := fl.Int("j", 1, "tests to run at once")
 	list := fl.Bool("list", false, "list the tests and what they show")
 	fl.Usage = func() {
-		fmt.Fprintf(os.Stderr, "usage: nix qemutest [-o dir] [-j n] kernel [test ...]\n       nix qemutest -list\n")
+		fmt.Fprintf(os.Stderr, "usage: nixy qemutest [-o dir] [-j n] kernel [test ...]\n       nixy qemutest -list\n")
 		fl.PrintDefaults()
 	}
 	fl.Parse(args)

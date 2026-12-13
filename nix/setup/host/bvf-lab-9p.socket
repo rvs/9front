@@ -1,5 +1,5 @@
 [Unit]
-Description=nix: 9P file server for the board's root, on the lab network
+Description=nixy: 9P file server for the board's root, on the lab network
 
 [Socket]
 ListenStream=10.45.0.1:564

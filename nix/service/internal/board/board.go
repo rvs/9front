@@ -158,7 +158,7 @@ func (b *Board) Run(ctx context.Context, job Job) (Report, error) {
 	}()
 	err = b.Stager.Stage(map[string][]byte{
 		"kernel": job.Kernel,
-		"ci.scr": uimage.Script(script, "nix "+job.Nonce, time.Now()),
+		"ci.scr": uimage.Script(script, "nixy "+job.Nonce, time.Now()),
 	})
 	if err != nil {
 		return r, fmt.Errorf("stage files: %w", err)

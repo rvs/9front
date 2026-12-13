@@ -1,4 +1,4 @@
-# nix: eth0.network plus a fixed address on the lab LAN, so the
+# nixy: eth0.network plus a fixed address on the lab LAN, so the
 # lab can reach the board without reading dnsmasq's leases.  It sorts
 # before eth0.network, which it replaces.
 [Match]

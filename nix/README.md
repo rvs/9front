@@ -1,12 +1,16 @@
-# nix
+# nixy
 
-This is the former bvf-lab tool. Its executable is named `nix`; it is
-unrelated to the Nix package manager and can conflict with that executable.
-The existing bvf-lab service, account, configuration paths, and retest
-command retain their names for compatibility. Check the destination before
-installing: the setup scripts use `/usr/local/bin/nix`. The controller
-installer refuses to overwrite a different file there, including an older
-version of this program; inspect and replace it deliberately when upgrading.
+This is the former bvf-lab tool. Its executable is named `nixy`, not
+`nix`, which is the Nix package manager's: the two are unrelated. The
+existing bvf-lab service, account, configuration paths, and retest
+command retain their names for compatibility. Check the destination
+before installing: the setup scripts use `/usr/local/bin/nixy`. The
+controller installer refuses to overwrite a different file there,
+including an older version of this program; inspect and replace it
+deliberately when upgrading. Before the rename the program was
+installed as `/usr/local/bin/nix`: the installers leave that file,
+which may be another program's, and the units no longer run it; remove
+it by hand once they run `nixy`.
 
 Boots the riscv64 kernels that the `kernel.yml` workflow of a GitHub
 repository builds on a BeagleV-Fire, and reports each as a check run on
@@ -15,12 +19,12 @@ the commit.
 The lab is split in two so that the GitHub App's key stays off the
 machine next to the board:
 
-- The **controller** (`nix serve`, on a trusted machine) holds the
+- The **controller** (`nixy serve`, on a trusted machine) holds the
   App's key and does all the GitHub work: it polls GitHub, downloads
   artifacts and reports check runs.  It needs no inbound connections.
-- The **agent** (`nix agent`, on aifoundry1) has no GitHub access at
+- The **agent** (`nixy agent`, on aifoundry1) has no GitHub access at
   all.  It boots kernels the controller submits over ssh, through an
-  account whose only command is `nix remote` (submit, status, raw,
+  account whose only command is `nixy remote` (submit, status, raw,
   cancel, health), and keeps the reports until the controller fetches
   them; the ssh connection may drop at any time.
 
@@ -60,7 +64,7 @@ agent
 
 1. unpacks it into `/var/lib/bvf-lab/userland/roots/<job>`, and adds a
    hook at the end of `rc/bin/termrc.local`,
-2. points `/var/lib/bvf-lab/userland/root` at it, which `nix 9p`
+2. points `/var/lib/bvf-lab/userland/root` at it, which `nixy 9p`
    serves on 10.45.0.1:564 (`bvf-lab-9p.socket`, 9P2000, no
    authentication),
 3. boots the kernel with `nobootprompt=tcp fs=10.45.0.1 auth=10.45.0.1
@@ -74,7 +78,7 @@ The console then goes through these stages: `init: starting` (root
 mounted), `BVF-LAB-TESTS-START` (tests running), then the result.  The
 job fails on a panic, on a `bootargs is` prompt (the root could not be
 mounted) or after `userland_timeout` (5m).  The agent keeps only the
-latest root.  `nix 9p` opens the root through an `os.Root`, so
+latest root.  `nixy 9p` opens the root through an `os.Root`, so
 symlinks in a tree cannot reach anything outside it; its sandbox shows
 it only the userland directory besides.
 
@@ -84,30 +88,30 @@ is nothing to test, the lab says so in a reply.
 
 ## Layout
 
-- `service/`: the Go module `bvflab`, with three programs: `nix`, the lab;
-  `etsoc1`, for the ET-SoC-1 card; and `bench`, for the benchmarks.
-  - `nix serve`: the controller.
-  - `nix plan`: lists what the controller would queue now; changes
+- `service/`: the Go module `bvflab`, with three programs: `nixy`, the
+  lab; `etsoc1`, for the ET-SoC-1 card; and `bench`, for the benchmarks.
+  - `nixy serve`: the controller.
+  - `nixy plan`: lists what the controller would queue now; changes
     nothing.
-  - `nix agent`: the agent; `nix remote` is its ssh command.
-  - `nix boot kernel`: boots a local kernel and prints the console;
+  - `nixy agent`: the agent; `nixy remote` is its ssh command.
+  - `nixy boot kernel`: boots a local kernel and prints the console;
     on the controller it goes through the agent.  On aifoundry1 stop
     `bvf-lab-agent` first, since both use the board.
-  - `nix boot -recover`: power-cycles the board into Linux.
-  - `nix boot -userland root-riscv64.tar.gz kernel`: on the
+  - `nixy boot -recover`: power-cycles the board into Linux.
+  - `nixy boot -userland root-riscv64.tar.gz kernel`: on the
     controller, a userland job by hand.
-  - `nix 9p dir`: the 9P file server for the board's root
+  - `nixy 9p dir`: the 9P file server for the board's root
     (`internal/rootfs`: plain 9P2000, one request at a time).
-  - `nix qemu [-riscv64 ...]`: the `.github/ci/qemu` launcher of the
+  - `nixy qemu [-riscv64 ...]`: the `.github/ci/qemu` launcher of the
     checkout you are in, with the same flags and environment (see
     below).
-  - `nix qemutest [-o dir] [-j n] kernel [test ...]`: the checkout's
+  - `nixy qemutest [-o dir] [-j n] kernel [test ...]`: the checkout's
     `.github/ci/qemutest.sh` on its `.github/ci/qemutest/*.t` (see
     below).
   - `etsoc1 -firmware fw_jump.bin [-profile et] kernel [check ...]`
     (`cmd/etsoc1`): boots 9maxion on an ET-SoC-1 card's Maxion cores
     and tests it on its console (see below).
-  - `etsoc1 -bench out.json ...` and `nix boot -userland ... -bench
+  - `etsoc1 -bench out.json ...` and `nixy boot -userland ... -bench
     out.json kernel`: benchmarks on the Maxion and the BeagleV-Fire;
     `bench -compare a.json b.json` (`cmd/bench`) compares them (see
     below).
@@ -127,8 +131,8 @@ its key on aifoundry1:
 
     ssh-keyscan -t ed25519 10.45.0.60 >/etc/bvf-lab/board_known_hosts
 
-Build: `cd service && CGO_ENABLED=0 go build ./cmd/nix`, then install
-the binary as `/usr/local/bin/nix` on aifoundry1.  `go build
+Build: `cd service && CGO_ENABLED=0 go build ./cmd/nixy`, then install
+the binary as `/usr/local/bin/nixy` on aifoundry1.  `go build
 ./cmd/etsoc1` and `go build ./cmd/bench` make the other two, which are
 not installed there: they run where the card is, and where the results
 are.
@@ -140,22 +144,22 @@ all it holds.
 
 ## QEMU
 
-The lab keeps no copy of the CI's QEMU launcher or tests: `nix qemu` and
-`nix qemutest` run the ones in the checkout that holds the current
+The lab keeps no copy of the CI's QEMU launcher or tests: `nixy qemu`
+and `nixy qemutest` run the ones in the checkout that holds the current
 directory (the nearest one above it with `.github/ci/qemu` or
 `.github/ci/qemutest.sh`), so a checkout is tested by its own files.
 
-`nix qemu` becomes `.github/ci/qemu` with its flags and environment
+`nixy qemu` becomes `.github/ci/qemu` with its flags and environment
 (`ROOT`, `KERNEL`, `MEM`, `SMP`, `SERIAL`, `SERVICE`), and exits with
 QEMU's status.  It boots the binaries at the top of the checkout, with
 the checkout's `.github/ci/cpu.nvram`.
 
-`nix qemutest kernel [test ...]` runs `.github/ci/qemutest.sh` on each
+`nixy qemutest kernel [test ...]` runs `.github/ci/qemutest.sh` on each
 test of the checkout's `.github/ci/qemutest`: the `.t` fragments, named
 without the suffix, such as `virt` or `maxion/banks`.  With none named,
 the ones for the kernel's file name run: those under `rva20/` for
 9rva20, `maxion/` for 9maxion (`maxion/cpuwait` for 9maxioncpuwait), and
-the top ones for 9rva23 or any other name.  `nix qemutest -list` lists
+the top ones for 9rva23 or any other name.  `nixy qemutest -list` lists
 the tests with the comment at the top of each.  Each test is its own
 `qemutest.sh` run, `-j n` of them at once, with its logs in
 `qemutest.out/NAME.log` (`-o dir`), and an interrupt stops them and
@@ -199,7 +203,7 @@ stopped (`-keep` leaves 9front running).  Logs go to `etsoc1.out/`:
 `console.log`, `sp.log`, `et-maxion.log` and the `maxion.dts` booted.
 `-guard cmd` runs a local check before touching the card.
 
-The QEMU side of the Maxion is `nix qemutest riscv64/9maxion`.
+The QEMU side of the Maxion is `nixy qemutest riscv64/9maxion`.
 
 ## Benchmarks
 
@@ -230,7 +234,7 @@ host's seconds, the rate (work of all copies per second) and, on all
 harts, the scaling (how many harts' worth of work got done):
 
     etsoc1 -firmware fw_jump.bin -bench maxion.json riscv64/9maxion
-    nix boot -userland root-riscv64.tar.gz -bench bvf.json 9bvf
+    nixy boot -userland root-riscv64.tar.gz -bench bvf.json 9bvf
     bench -compare maxion.json bvf.json
 
 The comparison gives how many times faster the first is, and that per
@@ -261,7 +265,7 @@ Install it on the repository only, generate a private key, and give
 it to the controller's `install.sh`.  Then, on the controller:
 
     vi /etc/bvf-lab/config.json     # app_id, kernel
-    sudo -u bvflab -H nix plan  # check credentials and the plan
+    sudo -u bvflab -H nixy plan  # check credentials and the plan
     systemctl enable --now bvf-lab
     journalctl -fu bvf-lab
 
@@ -280,7 +284,7 @@ artifact holds a given kernel, and prints the check runs it receives:
     fakegh /tmp/9bvf10 &      # listens on 127.0.0.1:8099
     # config.json with "api_url": "http://127.0.0.1:8099", "app_id": "1",
     # "installation_id": 1, any RSA key as private_key, its own state_dir
-    sudo -u bvflab nix serve -config dry.json
+    sudo -u bvflab nixy serve -config dry.json
 
 ## Files
 

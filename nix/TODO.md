@@ -7,7 +7,7 @@ problems found and not fixed.
 
 ### The 9P server is as open as the lab network
 
-`nix 9p` listens on 10.45.0.1:564, a private network between the lab
+`nixy 9p` listens on 10.45.0.1:564, a private network between the lab
 host and the board, and serves the current job's root to whoever
 connects.  The root is a commit's public source and its build, nothing
 secret.  Hardening that was worked out and not done:
@@ -56,7 +56,7 @@ to the lab host and what else runs there.
   `internal/lab/runner.go` saves the job as done and then reports to
   GitHub; if that fails, the error is logged and the check run stays in
   progress.  The report should be saved, and retried until it is made.
-- `nix 9p` refuses to create append-only and exclusive-use files.
+- `nixy 9p` refuses to create append-only and exclusive-use files.
   Glenda's profile runs `webcookies`, which wants the lock file
   `L.webcookies`, an exclusive-use file, so it prints "cannot acquire jar
   lock" and the profile carries on; nothing the lab tests needs it.
@@ -64,7 +64,7 @@ to the lab host and what else runs there.
   put them.
 - A job's root, about 150 MB, is held in memory whole: twice on the
   controller (read from its file, then copied into the submission), and
-  on the agent while `nix remote` reads the submission, before it is
+  on the agent while `nixy remote` reads the submission, before it is
   written to the spool.  Fine for one job at a time on a host with a
   few hundred MB to spare.  To stream it, the controller reads the file
   once to get the sum, which goes ahead of the data on the command line,

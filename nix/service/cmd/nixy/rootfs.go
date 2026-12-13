@@ -17,14 +17,14 @@ import (
 )
 
 // serveRoot serves a directory over 9P, for the board to mount as its
-// root: `nix 9p [-listen addr] [-v] dir`.  Under systemd socket
+// root: `nixy 9p [-listen addr] [-v] dir`.  Under systemd socket
 // activation the socket comes from systemd and -listen is ignored.
 func serveRoot(args []string) error {
 	fl := flag.NewFlagSet("9p", flag.ExitOnError)
 	listen := fl.String("listen", "", "address to listen on, if not socket activated")
 	verbose := fl.Bool("v", false, "log every 9P message")
 	fl.Usage = func() {
-		fmt.Fprintf(os.Stderr, "usage: nix 9p [-listen addr] [-v] dir\n")
+		fmt.Fprintf(os.Stderr, "usage: nixy 9p [-listen addr] [-v] dir\n")
 		fl.PrintDefaults()
 	}
 	fl.Parse(args)

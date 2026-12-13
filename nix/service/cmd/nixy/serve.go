@@ -42,7 +42,7 @@ func newClient(cfg *config.Config) (*github.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	ua := "nix (" + cfg.Repo + ")"
+	ua := "nixy (" + cfg.Repo + ")"
 	auth := &github.AppAuth{Issuer: cfg.AppID, Key: key, InstallationID: cfg.InstallationID,
 		Owner: cfg.Owner(), Repo: cfg.Name(), UserAgent: ua, BaseURL: cfg.APIURL, HTTP: &http.Client{Timeout: time.Minute}}
 	return &github.Client{BaseURL: cfg.APIURL, Owner: cfg.Owner(), Repo: cfg.Name(), UserAgent: ua, Auth: auth,

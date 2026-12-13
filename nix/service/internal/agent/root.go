@@ -42,7 +42,7 @@ func Hook(nonce, test string) (string, error) {
 		return "", fmt.Errorf("bad nonce %q or test %q", nonce, test)
 	}
 	return fmt.Sprintf(`
-# nix job %[1]s: run the userland tests once the network is up
+# nixy job %[1]s: run the userland tests once the network is up
 {
 	for(i in `+"`"+`{seq 60})
 		test -e /net/dns || sleep 1

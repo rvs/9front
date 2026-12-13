@@ -47,7 +47,7 @@ func TestScriptRoundTripsBoardScript(t *testing.T) {
 
 func TestScriptLayout(t *testing.T) {
 	text := "echo hi\n"
-	b := Script(text, "nix ci", time.Unix(1700000000, 0))
+	b := Script(text, "nixy ci", time.Unix(1700000000, 0))
 	if len(b) != 64+8+len(text) {
 		t.Fatalf("len = %d", len(b))
 	}
@@ -69,7 +69,7 @@ func TestScriptLayout(t *testing.T) {
 	if b[28] != OSLinux || b[29] != ArchRISCV || b[30] != TypeScript || b[31] != 0 {
 		t.Errorf("os/arch/type/comp = %v", b[28:32])
 	}
-	if string(bytes.TrimRight(b[32:64], "\x00")) != "nix ci" {
+	if string(bytes.TrimRight(b[32:64], "\x00")) != "nixy ci" {
 		t.Errorf("name = %q", b[32:64])
 	}
 	if be.Uint32(b[64:]) != uint32(len(text)) || be.Uint32(b[68:]) != 0 {

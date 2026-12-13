@@ -32,7 +32,7 @@ func boot(args []string) error {
 	userland := fs.String("userland", "", "through the agent, boot on the root in `tarball` and run its tests")
 	benchOut := fs.String("bench", "", "with -userland, run the benchmarks named instead of the tests, all if none are, and write the results to `file`.json")
 	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "usage: nix boot [flags] kernel\n       nix boot -userland tarball -bench file.json kernel [bench ...]\n")
+		fmt.Fprintf(fs.Output(), "usage: nixy boot [flags] kernel\n       nixy boot -userland tarball -bench file.json kernel [bench ...]\n")
 		fs.PrintDefaults()
 	}
 	fs.Parse(args)

@@ -5,7 +5,7 @@ bvf-lab is original work except for the third-party code listed here.
 ## service/internal/qemutest: from 9front's CI
 
 - The package runs 9front's own `.github/ci/qemutest.sh` and
-  `.github/ci/qemutest/*.t`, and the `nix qemu` command its
+  `.github/ci/qemutest/*.t`, and the `nixy qemu` command its
   `.github/ci/qemu`: it has no copy of them.  Its console helpers
   (`helpers.go`), which the ET-SoC-1 checks reuse, are Go translations
   of commands in those fragments.

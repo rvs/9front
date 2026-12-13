@@ -1,5 +1,5 @@
 // Package githubtest is an in-memory GitHub API for one repository,
-// covering what nix uses, for tests and dry runs of the service.
+// covering what nixy uses, for tests and dry runs of the service.
 package githubtest
 
 import (

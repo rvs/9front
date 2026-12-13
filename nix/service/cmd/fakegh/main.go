@@ -1,5 +1,5 @@
 // Fakegh serves an in-memory GitHub with one completed push run whose
-// riscv64 artifact holds the given kernel, for trying nix serve
+// riscv64 artifact holds the given kernel, for trying nixy serve
 // against the real board without touching GitHub.  It prints check
 // runs and comments as they change.
 //

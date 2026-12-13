@@ -6,7 +6,7 @@
 //	bench -show a.json
 //	bench -compare [-mhz a,b] a.json b.json
 //
-// The runs themselves are etsoc1 -bench, on a card, and nix boot
+// The runs themselves are etsoc1 -bench, on a card, and nixy boot
 // -bench, on the BeagleV-Fire.
 package main
 

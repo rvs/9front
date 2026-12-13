@@ -1,5 +1,5 @@
 #!/bin/sh
-# Host setup for the nix agent on aifoundry1, next to the board.
+# Host setup for the nixy agent on aifoundry1, next to the board.
 # Run as root from this directory with the controller's public key:
 #	sh install.sh 'ssh-ed25519 AAAA... bvf-lab-controller'
 # Idempotent.
@@ -21,7 +21,7 @@ install -d -o bvflab -g bvflab -m 0750 /var/lib/bvf-lab
 
 # key for the board's staging account
 if [ ! -e /etc/bvf-lab/board_ed25519 ]; then
-	ssh-keygen -q -t ed25519 -N '' -C nix -f /etc/bvf-lab/board_ed25519
+	ssh-keygen -q -t ed25519 -N '' -C nixy -f /etc/bvf-lab/board_ed25519
 fi
 chgrp bvflab /etc/bvf-lab/board_ed25519
 chmod 0640 /etc/bvf-lab/board_ed25519
@@ -31,14 +31,14 @@ install -m 0755 bvf-power /usr/local/sbin/bvf-power
 install -m 0644 bvf-power@.service /etc/systemd/system/bvf-power@.service
 install -m 0644 50-bvf-lab.rules /etc/polkit-1/rules.d/50-bvf-lab.rules
 
-# the controller's key may only run "nix remote"
-echo "restrict,command=\"/usr/local/bin/nix remote\" $ctlkey" >/etc/bvf-lab/controller_authorized_keys
+# the controller's key may only run "nixy remote"
+echo "restrict,command=\"/usr/local/bin/nixy remote\" $ctlkey" >/etc/bvf-lab/controller_authorized_keys
 chmod 0644 /etc/bvf-lab/controller_authorized_keys
 install -m 0644 50-bvf-lab.conf /etc/ssh/sshd_config.d/50-bvf-lab.conf
 sshd -t
 systemctl reload ssh
 
-# nix 9p serves each userland job's root to the board; it replaced
+# nixy 9p serves each userland job's root to the board; it replaced
 # u9fs, which earlier versions built and installed
 systemctl disable --now bvf-lab-u9fs.socket 2>/dev/null || true
 systemctl reset-failed 'bvf-lab-u9fs@*' 2>/dev/null || true

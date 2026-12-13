@@ -6,7 +6,7 @@ After=network-online.target
 [Service]
 User=bvflab
 Group=bvflab
-ExecStart=/usr/local/bin/nix serve
+ExecStart=/usr/local/bin/nixy serve
 Restart=on-failure
 RestartSec=30s
 TimeoutStopSec=2min
