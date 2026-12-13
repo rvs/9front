@@ -2,7 +2,9 @@ package expect
 
 import (
 	"bufio"
+	"fmt"
 	"io"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -78,5 +80,40 @@ func TestScriptStopsAtTheFirstFailure(t *testing.T) {
 		if err == nil || err.Error() != tt.err || after {
 			t.Errorf("%s: %v, ran on: %v", tt.name, err, after)
 		}
+	}
+}
+
+// fakeT is a test that records what fails it, ending the goroutine at
+// the first failure as testing.T does.
+type fakeT struct {
+	helpers int
+	failed  string
+}
+
+func (f *fakeT) Helper() { f.helpers++ }
+
+func (f *fakeT) Fatal(args ...any) {
+	f.failed = fmt.Sprint(args...)
+	runtime.Goexit()
+}
+
+func TestNewC(t *testing.T) {
+	s := shell(t, "maxion: Sv48 active\r\nbootargs is (tcp)[]\r\n", answer)
+	f := &fakeT{}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		c := NewC(f, s)
+		c.RC()
+		c.Has("cat /dev/cputype", "riscv64")
+		c.Has("cat /dev/cputype", "amd64")
+		t.Error("ran on after a failure")
+	}()
+	<-done
+	if f.failed != `"cat /dev/cputype" lacks "amd64"` {
+		t.Errorf("failed with %q", f.failed)
+	}
+	if f.helpers == 0 {
+		t.Error("the console's methods did not mark themselves helpers")
 	}
 }
