@@ -167,6 +167,54 @@ their QEMUs.  The tests need `qemu-system-riscv64`, `expect` and, for
 device tree edits, `dtc`; `handoff` needs the `opensbi` package's
 firmware.
 
+### The tests as Go tests
+
+`service/qtest` holds the same tests as Go tests, one `Test` function
+for each `.t` fragment, in the files `soc_test.go`, `smp_test.go`,
+`irq_test.go`, `pci_test.go`, `memory_test.go`, `maxion_test.go` and
+`rva20_test.go`.  From `nix/service`:
+
+    go test ./qtest -root DIR -strict
+    go test ./qtest -root DIR -run 'TestMaxion|TestCPUType' -keep /tmp/q -v
+
+`DIR` holds `riscv64/9rva23`, `riscv64/9rva20`, `riscv64/9maxion` and
+`riscv64/9maxioncpuwait`, as the CI's kernel tarball unpacks (or
+`QTEST_ROOT`).  `-keep` leaves each test's console log, device tree and
+ELF in a directory; `-strict` (`QTEST_STRICT`) fails a test whose
+`qemu-system-riscv64`, `dtc` or kernel is missing instead of skipping it.
+`handoff` is skipped unless the `opensbi` package's `fw_dynamic.bin`
+is there.  The tests run in parallel, `-vms` of them (half the CPUs, at
+most four) at once, which takes 103 to 113 s on 16 CPUs (three runs)
+against 199 s one at a time; more machines at once finish no sooner (93 s
+with 8 or 16) and make the harts of a loaded host print out of step.
+`ForkWake` and `MaxionSMP`, which time how the harts share the CPU, run
+alone first.
+
+A test says what its fragment said, in Go:
+
+    func TestCPUType(t *testing.T) {
+    	c := boot(t, rva23, qemu.Machine{SMP: 2})
+    	c.RC()
+    	c.Has("cat /dev/cputype", "riscv64 ", "idle wfi, sending IPIs")
+    }
+
+`internal/qemu` starts the machine (`Machine` has the fragment's
+variables as fields), edits its device tree (`DTS`: `Replace`, `Sub`,
+`Delete`, `InsertAfter`, `Add`, ... each failing the test when it
+matches nothing) and wraps a raw kernel in an ELF to load it at
+`LoadAt`; `internal/expect` is the console (`Want`, `Send`, `RC`, `Run`,
+`Has`, `Lacks`, the Tcl procs of the same names, failing the test at the
+line that waited in vain, with the QEMU command line and the end of the
+console in the log).  Nothing is imported: `go.mod` has no
+requirements, and `dtc` compiles the device tree as in the fragments.
+
+The Go tests were checked against the fragments on the same kernels:
+the same 44 tests pass (the one that needs OpenSBI 1.7 is skipped, as
+the shell's fails without it), the three ELFs are byte for byte those
+of the Python wrapper, and the 27 device trees are the same text and,
+compiled with QEMU's random `rng-seed` fixed, the same bytes.  With the
+kernels of the wrong board in `DIR` they fail at the test's own line.
+
 ## ET-SoC-1
 
 `internal/etsoc1` boots 9maxion on the Maxion cores of an Esperanto
