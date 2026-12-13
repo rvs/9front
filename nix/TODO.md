@@ -1,0 +1,64 @@
+# TODO
+
+Things looked at and left alone for now, with what each would take, and
+problems found and not fixed.
+
+## Left alone on purpose
+
+### The 9P server is as open as the lab network
+
+`nix 9p` listens on 10.45.0.1:564, a private network between the lab
+host and the board, and serves the current job's root to whoever
+connects.  The root is a commit's public source and its build, nothing
+secret.  Hardening that was worked out and not done:
+
+- `IPAddressDeny=any` and `IPAddressAllow=10.45.0.60`, the board, on
+  `bvf-lab-9p.service`, so that no other host on the network can mount
+  the root;
+- remove the `root` link when a job ends, so that between jobs the server
+  has nothing to show;
+- bind only the tree that `root` points at into the server's sandbox,
+  not the whole userland directory.
+
+### U-Boot and the board's firmware stay as they are
+
+Booting the kernel by netboot, U-Boot fetching it over the board's own
+network card instead of the agent staging it through the board's Linux,
+would delete the staging path (`internal/stage`, `internal/uimage` and
+the board-side scripts and sudoers in `setup/board`), and with it the
+failure class of a torn kernel file after a power loss.  It is not done
+because:
+
+- the U-Boot in the board predates the vendor's fix of the Ethernet
+  device tree, so networking in U-Boot probably needs a firmware update,
+  which is a risky operation on the only board;
+- a kernel left in a TFTP directory would run again on every reset, so a
+  one-shot gate on the lab host is needed, closed as soon as a job ends
+  and when the agent restarts.
+
+Nothing to do until a firmware update is allowed, and then it is a study
+first: U-Boot's network in place, the memory map, the one-shot gate.
+
+### Controller and agent stay two programs
+
+The controller holds the GitHub App's key and parses what the CI built;
+the agent runs on the host with the board, the UART, the plug and the 9P
+server, and has no GitHub access.  Putting both on one host would delete
+the ssh protocol between them (`internal/agent/client.go`,
+`remote.go`, `internal/sshcmd`, the forced-command account and its keys),
+but it would put the App's key on the host that runs a pull request's
+root.  Revisit if the key goes away, or when it is known who has access
+to the lab host and what else runs there.
+
+## Found, not fixed
+
+- A GitHub failure at report time loses the verdict.  `finish` in
+  `internal/lab/runner.go` saves the job as done and then reports to
+  GitHub; if that fails, the error is logged and the check run stays in
+  progress.  The report should be saved, and retried until it is made.
+- `nix 9p` refuses to create append-only and exclusive-use files.
+  Glenda's profile runs `webcookies`, which wants the lock file
+  `L.webcookies`, an exclusive-use file, so it prints "cannot acquire jar
+  lock" and the profile carries on; nothing the lab tests needs it.
+  Keeping the two bits would need somewhere on the Linux file system to
+  put them.

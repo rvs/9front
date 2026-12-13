@@ -116,6 +116,7 @@ is nothing to test, the lab says so in a reply.
 - `setup/host/`: setup of aifoundry1 (`install.sh key`, as root).
 - `setup/board/`: one-time setup of the board (`install-board.sh`,
   `install-hook.sh`, with sudo on the board).
+- `TODO.md`: what was left alone on purpose, and known problems.
 
 The agent reaches the board's staging account with its own key and
 checks the board's ssh host key.  `install-board.sh` wants `lab.pub`
