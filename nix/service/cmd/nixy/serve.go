@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"bvflab/internal/config"
+	"bvflab/internal/controller"
 	"bvflab/internal/github"
 	"bvflab/internal/kernelimg"
-	"bvflab/internal/lab"
 	"bvflab/internal/state"
 )
 
@@ -49,8 +49,8 @@ func newClient(cfg *config.Config) (*github.Client, error) {
 		HTTP: &http.Client{Timeout: 10 * time.Minute}}, nil
 }
 
-func policy(cfg *config.Config) lab.Policy {
-	return lab.Policy{Repo: cfg.Repo, AllowForks: cfg.AllowForks, MaxAge: cfg.MaxAge.D(),
+func policy(cfg *config.Config) controller.Policy {
+	return controller.Policy{Repo: cfg.Repo, AllowForks: cfg.AllowForks, MaxAge: cfg.MaxAge.D(),
 		RetestCommand: cfg.RetestCommand, Trusted: cfg.Trusted}
 }
 
@@ -89,7 +89,7 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
-	var b lab.Board
+	var b controller.Board
 	if cfg.Agent != "" {
 		b = agentClient(cfg, log)
 	} else {
@@ -101,13 +101,13 @@ func serve(args []string) error {
 		b = lb
 	}
 
-	r := &lab.Runner{
+	r := &controller.Runner{
 		GH: gh, Board: b, State: st,
 		CheckName: cfg.CheckName, ArtifactPrefix: cfg.ArtifactPrefix, Tarball: cfg.Tarball, Kernel: cfg.Kernel,
 		Limits: limits, WorkDir: filepath.Join(cfg.StateDir, "tmp"), LogDir: filepath.Join(cfg.StateDir, "logs"),
 		CommentOnPR: cfg.CommentOnPR, MaxTries: 2, Userland: cfg.Userland, Now: time.Now, Log: log,
 	}
-	s := &lab.Service{GH: gh, Runner: r, Policy: policy(cfg), Workflow: cfg.Workflow,
+	s := &controller.Service{GH: gh, Runner: r, Policy: policy(cfg), Workflow: cfg.Workflow,
 		Interval: cfg.PollInterval.D(), BrokenDelay: 15 * time.Minute, Keep: 30 * 24 * time.Hour}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -157,7 +157,7 @@ func plan(args []string) error {
 	}
 	fmt.Printf("%d completed runs, %d open pull requests, %d comments since %v; %d jobs in state\n",
 		len(runs), len(prs), len(comments), since.Format(time.RFC3339), len(st.Jobs))
-	p := lab.Plan(runs, prs, comments, st, policy(cfg), now)
+	p := controller.Plan(runs, prs, comments, st, policy(cfg), now)
 	for _, j := range p.New {
 		fmt.Printf("queue  %-22s %.12s %-8s %s pr=%d %s\n", j.Key, j.SHA, j.Event, j.Branch, j.PR, j.RunURL)
 	}

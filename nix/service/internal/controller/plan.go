@@ -1,5 +1,5 @@
-// Package lab decides what to test, tests it and reports to GitHub.
-package lab
+// Package controller decides what to test, tests it and reports to GitHub.
+package controller
 
 import (
 	"fmt"
