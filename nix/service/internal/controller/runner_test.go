@@ -441,8 +441,7 @@ func TestACourtesyThatFailsDoesNotStopTheJob(t *testing.T) {
 	r, gh, _, rec := setup(t)
 	j := &state.Job{Key: "retest:100", RunID: 1, SHA: "abc", PR: 5, Comment: 100, State: state.Queued, Created: now}
 	r.State.Put(j)
-	gh.fail = nil
-	r.GH = &reactionFails{gh}
+	gh.failReaction = errors.New("403")
 	if err := r.Queue(context.Background(), j); err != nil || j.CheckRunID == 0 {
 		t.Fatalf("%v %+v", err, j)
 	}
@@ -450,10 +449,6 @@ func TestACourtesyThatFailsDoesNotStopTheJob(t *testing.T) {
 		t.Errorf("events %s", rec.names())
 	}
 }
-
-type reactionFails struct{ *fakeGH }
-
-func (reactionFails) AddReaction(context.Context, int64, string) error { return errors.New("403") }
 
 func TestCommentOnPRFailures(t *testing.T) {
 	r, gh, x, _ := setup(t)

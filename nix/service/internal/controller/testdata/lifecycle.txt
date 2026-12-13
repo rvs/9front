@@ -1,0 +1,378 @@
+== pass
+# poll
+gh ListRuns workflow=kernel.yml
+gh ListOpenPRs
+gh ListIssueComments
+event found job=run:1:1 state=queued sha=abc branch=main pr=0
+gh ListCheckRuns sha=abc
+gh ListArtifacts run=1
+gh DownloadArtifact artifact=101
+exec Inspect artifact=9front-riscv64-abc -> ok
+gh CreateCheckRun external_id=run:1:1 status=queued title="Waiting for the BeagleV-Fire" -> check_run=1
+event announced job=run:1:1 state=queued check_run=1
+# step
+event started job=run:1:1 state=running tries=0
+exec Inspect artifact=9front-riscv64-abc -> ok
+gh UpdateCheckRun check_run=1 status=in_progress title="Testing"
+exec Run job=run:1:1 artifact=9front-riscv64-abc -> verdict=pass healthy=true
+event finished job=run:1:1 state=done conclusion=success title="Booted in 20s"
+gh UpdateCheckRun check_run=1 status=completed conclusion=success title="Booted in 20s"
+
+== fail
+# poll
+gh ListRuns workflow=kernel.yml
+gh ListOpenPRs
+gh ListIssueComments
+event found job=run:1:1 state=queued sha=abc branch=feature pr=5
+gh ListCheckRuns sha=abc
+gh ListArtifacts run=1
+gh DownloadArtifact artifact=101
+exec Inspect artifact=9front-riscv64-abc -> ok
+gh CreateCheckRun external_id=run:1:1 status=queued title="Waiting for the BeagleV-Fire" -> check_run=1
+event announced job=run:1:1 state=queued check_run=1
+# step
+event started job=run:1:1 state=running tries=0
+exec Inspect artifact=9front-riscv64-abc -> ok
+gh UpdateCheckRun check_run=1 status=in_progress title="Testing"
+exec Run job=run:1:1 artifact=9front-riscv64-abc -> verdict=fail healthy=true
+event finished job=run:1:1 state=done conclusion=failure title="Failed: kernel printed \"panic: fault\""
+gh UpdateCheckRun check_run=1 status=completed conclusion=failure title="Failed: kernel printed \"panic: fault\""
+gh CreateIssueComment issue=5 body="BeagleV-Fire lab, abc: **fail** — Failed: kernel printed \"panic: fault\"\n\nhttps://github.com/run/abc"
+
+== retest
+# poll
+gh ListRuns workflow=kernel.yml
+gh ListOpenPRs
+gh ListIssueComments
+event found job=retest:100 state=queued sha=abc branch=feature pr=5
+gh ListCheckRuns sha=abc
+gh ListArtifacts run=1
+gh DownloadArtifact artifact=101
+exec Inspect artifact=9front-riscv64-abc -> ok
+gh CreateCheckRun external_id=retest:100 status=queued title="Waiting for the BeagleV-Fire" -> check_run=2
+gh AddReaction comment=100 content=eyes
+event announced job=retest:100 state=queued check_run=2
+# step
+event started job=retest:100 state=running tries=0
+exec Inspect artifact=9front-riscv64-abc -> ok
+gh UpdateCheckRun check_run=2 status=in_progress title="Testing"
+exec Run job=retest:100 artifact=9front-riscv64-abc -> verdict=pass healthy=true
+event finished job=retest:100 state=done conclusion=success title="Booted in 20s"
+gh UpdateCheckRun check_run=2 status=completed conclusion=success title="Booted in 20s"
+gh CreateIssueComment issue=5 body="BeagleV-Fire lab, abc: **pass** — Booted in 20s\n\nhttps://github.com/run/abc"
+
+== retest-refused
+# poll
+gh ListRuns workflow=kernel.yml
+gh ListOpenPRs
+gh ListIssueComments
+event refused job=retest:100 state=skipped pr=77 reason="#77 is not an open pull request"
+gh AddReaction comment=100 content=confused
+gh CreateIssueComment issue=77 body="BeagleV-Fire lab: cannot retest: #77 is not an open pull request."
+# poll
+gh ListRuns workflow=kernel.yml
+gh ListOpenPRs
+gh ListIssueComments
+
+== reaction-fails
+# poll
+gh ListRuns workflow=kernel.yml
+gh ListOpenPRs
+gh ListIssueComments
+event found job=retest:100 state=queued sha=abc branch=feature pr=5
+gh ListCheckRuns sha=abc
+gh ListArtifacts run=1
+gh DownloadArtifact artifact=101
+exec Inspect artifact=9front-riscv64-abc -> ok
+gh CreateCheckRun external_id=retest:100 status=queued title="Waiting for the BeagleV-Fire" -> check_run=2
+gh AddReaction comment=100 content=eyes -> error: 403 Forbidden
+event warn reaction-failed job=retest:100 state=queued content=eyes err="403 Forbidden"
+event announced job=retest:100 state=queued check_run=2
+# step
+event started job=retest:100 state=running tries=0
+exec Inspect artifact=9front-riscv64-abc -> ok
+gh UpdateCheckRun check_run=2 status=in_progress title="Testing"
+exec Run job=retest:100 artifact=9front-riscv64-abc -> verdict=pass healthy=true
+event finished job=retest:100 state=done conclusion=success title="Booted in 20s"
+gh UpdateCheckRun check_run=2 status=completed conclusion=success title="Booted in 20s"
+gh CreateIssueComment issue=5 body="BeagleV-Fire lab, abc: **pass** — Booted in 20s\n\nhttps://github.com/run/abc"
+
+== nothing-to-test
+# poll
+gh ListRuns workflow=kernel.yml
+gh ListOpenPRs
+gh ListIssueComments
+event found job=run:1:1 state=queued sha=abc branch=feature pr=5
+gh ListCheckRuns sha=abc
+gh ListArtifacts run=1
+gh DownloadArtifact artifact=101
+exec Inspect artifact=9front-riscv64-abc -> refused kind=nothing-to-test
+event skipped job=run:1:1 state=skipped reason="9front-riscv64-abc has no riscv64/9bvf in riscv64.tar.gz"
+# step
+# poll
+gh ListRuns workflow=kernel.yml
+gh ListOpenPRs
+gh ListIssueComments
+event found job=retest:100 state=queued sha=abc branch=feature pr=5
+gh ListCheckRuns sha=abc
+gh ListArtifacts run=1
+gh DownloadArtifact artifact=101
+exec Inspect artifact=9front-riscv64-abc -> refused kind=nothing-to-test
+event skipped job=retest:100 state=skipped reason="9front-riscv64-abc has no riscv64/9bvf in riscv64.tar.gz"
+gh AddReaction comment=100 content=confused
+gh CreateIssueComment issue=5 body="BeagleV-Fire lab: cannot retest: 9front-riscv64-abc has no riscv64/9bvf in riscv64.tar.gz."
+
+== no-build
+# poll
+gh ListRuns workflow=kernel.yml
+gh ListOpenPRs
+gh ListIssueComments
+event found job=run:1:1 state=queued sha=abc branch=main pr=0
+gh ListCheckRuns sha=abc
+gh ListArtifacts run=1
+event skipped job=run:1:1 state=skipped reason="run 1 has no unexpired 9front-riscv64-* artifact"
+
+== superseded
+# poll
+gh ListRuns workflow=kernel.yml
+gh ListOpenPRs
+gh ListIssueComments
+event found job=run:2:1 state=queued sha=def branch=main pr=0
+gh ListCheckRuns sha=def
+gh ListArtifacts run=2
+gh DownloadArtifact artifact=102
+exec Inspect artifact=9front-riscv64-def -> ok
+gh CreateCheckRun external_id=run:2:1 status=queued title="Waiting for the BeagleV-Fire" -> check_run=2
+event announced job=run:2:1 state=queued check_run=2
+event superseded job=run:1:1 state=superseded reason="superseded by run:2:1"
+gh UpdateCheckRun check_run=1 status=completed conclusion=skipped title="Not tested"
+# step
+event started job=run:2:1 state=running tries=0
+exec Inspect artifact=9front-riscv64-def -> ok
+gh UpdateCheckRun check_run=2 status=in_progress title="Testing"
+exec Run job=run:2:1 artifact=9front-riscv64-def -> verdict=pass healthy=true
+event finished job=run:2:1 state=done conclusion=success title="Booted in 20s"
+gh UpdateCheckRun check_run=2 status=completed conclusion=success title="Booted in 20s"
+
+== known
+# poll
+gh ListRuns workflow=kernel.yml
+gh ListOpenPRs
+gh ListIssueComments
+event found job=run:1:1 state=queued sha=abc branch=main pr=0
+gh ListCheckRuns sha=abc
+event known job=run:1:1 state=skipped check_run=50
+# step
+
+== lab-failure
+# poll
+gh ListRuns workflow=kernel.yml
+gh ListOpenPRs
+gh ListIssueComments
+event found job=run:1:1 state=queued sha=abc branch=main pr=0
+gh ListCheckRuns sha=abc
+gh ListArtifacts run=1
+gh DownloadArtifact artifact=101
+exec Inspect artifact=9front-riscv64-abc -> ok
+gh CreateCheckRun external_id=run:1:1 status=queued title="Waiting for the BeagleV-Fire" -> check_run=1
+event announced job=run:1:1 state=queued check_run=1
+# step
+event started job=run:1:1 state=running tries=0
+exec Inspect artifact=9front-riscv64-abc -> ok
+gh UpdateCheckRun check_run=1 status=in_progress title="Testing"
+exec Run job=run:1:1 artifact=9front-riscv64-abc -> verdict=infra healthy=true
+event warn retry job=run:1:1 state=queued tries=1 reason="U-Boot did not run this job's ci.scr"
+gh UpdateCheckRun check_run=1 status=queued title="Retrying"
+# step
+event started job=run:1:1 state=running tries=1
+exec Inspect artifact=9front-riscv64-abc -> ok
+gh UpdateCheckRun check_run=1 status=in_progress title="Testing"
+exec Run job=run:1:1 artifact=9front-riscv64-abc -> verdict=pass healthy=true
+event finished job=run:1:1 state=done conclusion=success title="Booted in 20s"
+gh UpdateCheckRun check_run=1 status=completed conclusion=success title="Booted in 20s"
+
+== unusable
+# poll
+gh ListRuns workflow=kernel.yml
+gh ListOpenPRs
+gh ListIssueComments
+event found job=run:1:1 state=queued sha=abc branch=main pr=0
+gh ListCheckRuns sha=abc
+gh ListArtifacts run=1
+gh DownloadArtifact artifact=101
+exec Inspect artifact=9front-riscv64-abc -> refused kind=unusable
+gh CreateCheckRun external_id=run:1:1 status=queued title="Waiting for the BeagleV-Fire" -> check_run=1
+event announced job=run:1:1 state=queued check_run=1
+# step
+event started job=run:1:1 state=running tries=0
+exec Inspect artifact=9front-riscv64-abc -> refused kind=unusable
+gh UpdateCheckRun check_run=1 status=in_progress title="Testing"
+event finished job=run:1:1 state=done conclusion=failure title="Kernel unusable"
+gh UpdateCheckRun check_run=1 status=completed conclusion=failure title="Kernel unusable"
+
+== test-bed-down
+# poll
+gh ListRuns workflow=kernel.yml
+gh ListOpenPRs
+gh ListIssueComments
+event found job=run:1:1 state=queued sha=abc branch=main pr=0
+event found job=run:2:1 state=queued sha=def branch=dev pr=0
+gh ListCheckRuns sha=abc
+gh ListArtifacts run=1
+gh DownloadArtifact artifact=101
+exec Inspect artifact=9front-riscv64-abc -> ok
+gh CreateCheckRun external_id=run:1:1 status=queued title="Waiting for the BeagleV-Fire" -> check_run=1
+event announced job=run:1:1 state=queued check_run=1
+gh ListCheckRuns sha=def
+gh ListArtifacts run=2
+gh DownloadArtifact artifact=102
+exec Inspect artifact=9front-riscv64-def -> ok
+gh CreateCheckRun external_id=run:2:1 status=queued title="Waiting for the BeagleV-Fire" -> check_run=2
+event announced job=run:2:1 state=queued check_run=2
+# step
+event started job=run:1:1 state=running tries=0
+exec Inspect artifact=9front-riscv64-abc -> ok
+gh UpdateCheckRun check_run=1 status=in_progress title="Testing"
+exec Run job=run:1:1 artifact=9front-riscv64-abc -> verdict=pass healthy=false
+event finished job=run:1:1 state=done conclusion=success title="Booted in 20s"
+gh UpdateCheckRun check_run=1 status=completed conclusion=success title="Booted in 20s"
+# step
+event recovering because=unhealthy
+exec Recover -> down: no login
+event error down why="no login"
+# 5m0s later
+# step
+# 6m0s later
+# step
+event recovering because=down
+exec Recover -> ok
+event up
+event started job=run:2:1 state=running tries=0
+exec Inspect artifact=9front-riscv64-def -> ok
+gh UpdateCheckRun check_run=2 status=in_progress title="Testing"
+exec Run job=run:2:1 artifact=9front-riscv64-def -> verdict=pass healthy=true
+event finished job=run:2:1 state=done conclusion=success title="Booted in 20s"
+gh UpdateCheckRun check_run=2 status=completed conclusion=success title="Booted in 20s"
+
+== restart
+event serving interval=1m0s pending=0
+gh ListRuns workflow=kernel.yml
+gh ListOpenPRs
+gh ListIssueComments
+event found job=run:1:1 state=queued sha=abc branch=main pr=0
+gh ListCheckRuns sha=abc
+gh ListArtifacts run=1
+gh DownloadArtifact artifact=101
+exec Inspect artifact=9front-riscv64-abc -> ok
+gh CreateCheckRun external_id=run:1:1 status=queued title="Waiting for the BeagleV-Fire" -> check_run=1
+event announced job=run:1:1 state=queued check_run=1
+event started job=run:1:1 state=running tries=0
+exec Inspect artifact=9front-riscv64-abc -> ok
+gh UpdateCheckRun check_run=1 status=in_progress title="Testing"
+exec Run job=run:1:1 artifact=9front-riscv64-abc -> error: context canceled
+event stopped why="context canceled"
+# restart
+event serving interval=1m0s pending=1
+event warn resumed job=run:1:1 state=running tries=1
+gh ListRuns workflow=kernel.yml
+gh ListOpenPRs
+gh ListIssueComments
+event recovering because=restart
+exec Recover -> ok
+event started job=run:1:1 state=running tries=1
+exec Inspect artifact=9front-riscv64-abc -> ok
+gh UpdateCheckRun check_run=1 status=in_progress title="Testing"
+exec Run job=run:1:1 artifact=9front-riscv64-abc -> verdict=pass healthy=true
+event finished job=run:1:1 state=done conclusion=success title="Booted in 20s"
+gh UpdateCheckRun check_run=1 status=completed conclusion=success title="Booted in 20s"
+gh ListRuns workflow=kernel.yml
+gh ListOpenPRs
+gh ListIssueComments
+sleep 1m0s
+event stopped why="context canceled"
+
+== interrupted
+# restart
+event serving interval=1m0s pending=1
+event warn resumed job=run:1:1 state=running tries=2
+gh ListRuns workflow=kernel.yml
+gh ListOpenPRs
+gh ListIssueComments
+event warn interrupted job=run:1:1 state=running tries=2
+event finished job=run:1:1 state=done conclusion=neutral title="Test interrupted"
+gh UpdateCheckRun check_run=1 status=completed conclusion=neutral title="Test interrupted"
+sleep 1m0s
+event stopped why="context canceled"
+
+== github-down
+event serving interval=1m0s pending=0
+gh ListRuns workflow=kernel.yml -> error: github: GET /actions/runs: 403 Forbidden (rate limited, retry after 7m0s)
+event warn poll-failed err="github: GET /actions/runs: 403 Forbidden (rate limited, retry after 7m0s)"
+sleep 7m0s
+gh ListRuns workflow=kernel.yml
+gh ListOpenPRs
+gh ListIssueComments
+event found job=run:1:1 state=queued sha=abc branch=main pr=0
+gh ListCheckRuns sha=abc
+gh ListArtifacts run=1
+gh DownloadArtifact artifact=101
+exec Inspect artifact=9front-riscv64-abc -> ok
+gh CreateCheckRun external_id=run:1:1 status=queued title="Waiting for the BeagleV-Fire" -> check_run=1
+event announced job=run:1:1 state=queued check_run=1
+event started job=run:1:1 state=running tries=0
+exec Inspect artifact=9front-riscv64-abc -> ok
+gh UpdateCheckRun check_run=1 status=in_progress title="Testing"
+exec Run job=run:1:1 artifact=9front-riscv64-abc -> verdict=pass healthy=true
+event finished job=run:1:1 state=done conclusion=success title="Booted in 20s"
+gh UpdateCheckRun check_run=1 status=completed conclusion=success title="Booted in 20s"
+gh ListRuns workflow=kernel.yml
+gh ListOpenPRs
+gh ListIssueComments
+sleep 1m0s
+event stopped why="context canceled"
+
+== github-fails-at-start
+event serving interval=1m0s pending=1
+gh ListRuns workflow=kernel.yml -> error: 502 Bad Gateway
+event warn poll-failed err="502 Bad Gateway"
+event started job=run:1:1 state=running tries=0
+exec Inspect artifact=9front-riscv64-abc -> ok
+gh UpdateCheckRun check_run=1 status=in_progress title="Testing" -> error: 502 Bad Gateway
+event warn step-failed err="502 Bad Gateway"
+sleep 1m0s
+gh ListRuns workflow=kernel.yml
+gh ListOpenPRs
+gh ListIssueComments
+event started job=run:1:1 state=running tries=0
+exec Inspect artifact=9front-riscv64-abc -> ok
+gh UpdateCheckRun check_run=1 status=in_progress title="Testing"
+exec Run job=run:1:1 artifact=9front-riscv64-abc -> verdict=pass healthy=true
+event finished job=run:1:1 state=done conclusion=success title="Booted in 20s"
+gh UpdateCheckRun check_run=1 status=completed conclusion=success title="Booted in 20s"
+gh ListRuns workflow=kernel.yml
+gh ListOpenPRs
+gh ListIssueComments
+sleep 1m0s
+event stopped why="context canceled"
+
+== unreported
+# poll
+gh ListRuns workflow=kernel.yml
+gh ListOpenPRs
+gh ListIssueComments
+event found job=run:1:1 state=queued sha=abc branch=main pr=0
+gh ListCheckRuns sha=abc
+gh ListArtifacts run=1
+gh DownloadArtifact artifact=101
+exec Inspect artifact=9front-riscv64-abc -> ok
+gh CreateCheckRun external_id=run:1:1 status=queued title="Waiting for the BeagleV-Fire" -> check_run=1
+event announced job=run:1:1 state=queued check_run=1
+# step
+event started job=run:1:1 state=running tries=0
+exec Inspect artifact=9front-riscv64-abc -> ok
+gh UpdateCheckRun check_run=1 status=in_progress title="Testing"
+exec Run job=run:1:1 artifact=9front-riscv64-abc -> verdict=pass healthy=true
+event finished job=run:1:1 state=done conclusion=success title="Booted in 20s"
+gh UpdateCheckRun check_run=1 status=completed conclusion=success title="Booted in 20s" -> error: 502 Bad Gateway
+event error unreported job=run:1:1 state=done err="502 Bad Gateway"
+

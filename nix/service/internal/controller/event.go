@@ -6,7 +6,8 @@ import "log/slog"
 // the message of the log record that marks it.  Each is logged once, at
 // the moment the step is done, with the attributes job (the key) and
 // state (the job's state after the step) if it concerns a job, and then
-// its own.
+// its own.  nix/LIFECYCLE.md says when each happens and what comes with
+// it, and lifecycle_test.go keeps it true.
 type Event string
 
 // Of a job, in the order of its life.

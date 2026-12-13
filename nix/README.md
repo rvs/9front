@@ -142,6 +142,40 @@ root names a `userland_source`, now an unknown setting that stops the
 agent: remove it.  The host's `install.sh` removes the file when that is
 all it holds.
 
+## How it is built
+
+The GitHub side and the test side meet in one place, `internal/executor`,
+and import nothing of each other:
+
+| package | is |
+|-|-|
+| `internal/controller` | the GitHub side: what to test, one job at a time, and what to tell GitHub about it; `Service` polls and runs, `Runner` takes a job through its life |
+| `internal/executor` | the contract between the two: `Inspect` an artifact, `Run` a test, `Recover` the test bed |
+| `internal/boardexec` | the executor of the BeagleV-Fire: boots the build's kernel through the agent (or a local board) and judges the console |
+| `internal/executor/executortest` | a fake executor, and `Conformance`, the tests every executor must pass |
+| `internal/github`, `internal/state` | GitHub's API (`internal/githubtest` fakes the server) and the jobs, kept across restarts |
+| `internal/qemu`, `internal/expect` | for the tests of the kernels: starts QEMU machines, and a console to wait on and type into |
+
+`LIFECYCLE.md` is the account of what the controller does and when: the
+job's states and its check run, every event it logs and the calls on
+GitHub and the executor that come with it, and a trace of each scenario
+(a pass, a failure, a retest, a restart, GitHub down, ...).  The traces
+are made by Go tests, which fail if the controller does something else.
+
+## Tests
+
+The tests are Go tests.  `cd service && go test ./...` runs all that
+need no hardware:
+
+- `internal/controller`: the controller against a fake GitHub and a fake
+  executor, and the scenarios of `LIFECYCLE.md`;
+- `internal/executor` and `internal/boardexec`: the contract, and the
+  boundary (`boundary_test.go` fails if a side imports the other);
+- `internal/integration`: the real GitHub client against a fake GitHub
+  server, with the real `boardexec` over a fake board;
+- `qtest`: the QEMU tests of the kernels, which skip unless given `-root`
+  (see "The tests as Go tests" below).
+
 ## QEMU
 
 The lab keeps no copy of the CI's QEMU launcher or tests: `nixy qemu`

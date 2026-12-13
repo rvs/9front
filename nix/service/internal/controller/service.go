@@ -150,18 +150,14 @@ func (s *Service) Run(ctx context.Context) error {
 	s.Start()
 	for {
 		wait := s.Interval
-		if err := s.Poll(ctx); err != nil {
+		if err := s.Poll(ctx); err != nil && ctx.Err() == nil {
 			r.emit(EvPollFailed, nil, "err", err)
-			if d, ok := github.RetryAfter(err); ok && d > wait {
-				wait = d
-			}
+			wait = backoff(err, wait)
 		}
 		ran, err := s.Step(ctx)
-		if err != nil {
+		if err != nil && ctx.Err() == nil {
 			r.emit(EvStepFailed, nil, "err", err)
-			if d, ok := github.RetryAfter(err); ok && d > wait {
-				wait = d
-			}
+			wait = backoff(err, wait)
 		}
 		if ctx.Err() != nil {
 			r.emit(EvStopped, nil, "why", ctx.Err())
@@ -175,6 +171,14 @@ func (s *Service) Run(ctx context.Context) error {
 			return err
 		}
 	}
+}
+
+// backoff is how long to wait after err: at least what GitHub asks for.
+func backoff(err error, wait time.Duration) time.Duration {
+	if d, ok := github.RetryAfter(err); ok && d > wait {
+		return d
+	}
+	return wait
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) error {

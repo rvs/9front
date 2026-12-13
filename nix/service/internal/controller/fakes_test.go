@@ -37,11 +37,17 @@ type fakeGH struct {
 	issueCmts []github.Comment
 	listed    int
 	downloads int
+
+	byRun        map[int64][]github.Artifact // the artifacts of a run, if set; else artifacts
+	failReaction error                       // returned by AddReaction when set
 }
 
 func (g *fakeGH) err() error { return g.fail }
 
 func (g *fakeGH) ListArtifacts(ctx context.Context, runID int64) ([]github.Artifact, error) {
+	if a, ok := g.byRun[runID]; ok {
+		return a, g.err()
+	}
 	return g.artifacts, g.err()
 }
 
@@ -112,6 +118,9 @@ func (g *fakeGH) CreateIssueComment(ctx context.Context, issue int, body string)
 }
 
 func (g *fakeGH) AddReaction(ctx context.Context, id int64, content string) error {
+	if g.failReaction != nil {
+		return g.failReaction
+	}
 	g.reactions = append(g.reactions, fmt.Sprintf("%d:%s", id, content))
 	return g.err()
 }
