@@ -11,33 +11,6 @@ import (
 	"net"
 	"testing"
 	"time"
-
-	"bvflab/internal/ninep"
-)
-
-const (
-	tversion = 100
-	tauth    = 102
-	tattach  = 104
-	rerror   = 107
-	twalk    = 110
-	topen    = 112
-	tcreate  = 114
-	tread    = 116
-	twrite   = 118
-	tclunk   = 120
-	tremove  = 122
-	tstat    = 124
-	twstat   = 126
-
-	oread   = 0
-	owrite  = 1
-	ordwr   = 2
-	otrunc  = 0x10
-	orclose = 0x40
-	dmdir   = 0x80000000
-
-	nofid = ^uint32(0)
 )
 
 // enc builds a message body.
@@ -130,14 +103,12 @@ type client struct {
 }
 
 // dial serves fs on one end of a pipe and returns the other.
-func dial(t *testing.T, fs ninep.Attacher) *client {
+func dial(t *testing.T, fs *FS) *client {
 	t.Helper()
 	a, b := net.Pipe()
-	srv := ninep.NewServer(fs, ninep.WithUsers(func(ninep.UID, ninep.GID) (string, string) {
-		return "bvflab", "bvflab"
-	}))
+	fs.Users = func(uint32, uint32) (string, string) { return "bvflab", "bvflab" }
 	done := make(chan struct{})
-	go func() { srv.Handle(a, a); close(done) }()
+	go func() { fs.Serve(a); close(done) }()
 	t.Cleanup(func() {
 		b.Close()
 		select {

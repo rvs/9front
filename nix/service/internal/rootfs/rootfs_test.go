@@ -2,9 +2,11 @@ package rootfs
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -57,8 +59,8 @@ func TestVersion(t *testing.T) {
 	c := dial(t, New(t.TempDir()))
 	for _, tc := range []struct{ in, out string }{
 		{"9P2000", "9P2000"},
-		{"9P2000.u", "9P2000"}, // we offer the base protocol
-		{"9P2000.L", "9P2000.L"},
+		{"9P2000.u", "9P2000"},  // we offer the base protocol
+		{"9P2000.L", "unknown"}, // 9front speaks only 9P2000
 		{"9P1999", "unknown"},
 	} {
 		if _, v := c.version(8192, tc.in); v != tc.out {
@@ -67,6 +69,34 @@ func TestVersion(t *testing.T) {
 	}
 	if m, _ := c.version(1<<30, "9P2000"); m > 4<<20 {
 		t.Errorf("msize %d not clamped", m)
+	}
+}
+
+func TestLogfTellsEachRequestAndItsAnswer(t *testing.T) {
+	fs := New(tree(t, "a/"))
+	var mu sync.Mutex
+	var lines []string
+	fs.Logf = func(format string, args ...any) {
+		mu.Lock()
+		defer mu.Unlock()
+		lines = append(lines, fmt.Sprintf(format, args...))
+	}
+	c := dial(t, fs)
+	c.attach()
+	c.walk(0, 1, "a")
+	c.fail(twalk, walkMsg(0, 2, "none"))
+	c.clunk(1)
+	mu.Lock()
+	defer mu.Unlock()
+	want := []string{
+		`Tversion tag 1 ["9P2000"]: ok`,
+		`Tattach tag 1 []: ok`, // the names are not read
+		`Twalk tag 1 ["a"]: ok`,
+		`Twalk tag 1 ["none"]: file does not exist`,
+		`Tclunk tag 1 []: ok`,
+	}
+	if got := strings.Join(lines, "\n"); got != strings.Join(want, "\n") {
+		t.Errorf("log:\n%s\nwant:\n%s", got, strings.Join(want, "\n"))
 	}
 }
 

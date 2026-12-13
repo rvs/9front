@@ -13,7 +13,6 @@ import (
 	"sync"
 	"syscall"
 
-	"bvflab/internal/ninep"
 	"bvflab/internal/rootfs"
 )
 
@@ -49,23 +48,39 @@ func serveRoot(args []string) error {
 	}
 	fs := rootfs.New(fl.Arg(0))
 	defer fs.Close()
-	var opts []ninep.ServerOpt
 	if *verbose {
-		opts = append(opts, ninep.WithServerLogger(slogPrintf{log}))
+		fs.Logf = func(format string, args ...any) { log.Info(fmt.Sprintf(format, args...)) }
 	}
-	srv := ninep.NewServer(fs, opts...)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	log.Info("serving", "dir", fl.Arg(0), "addr", l.Addr().String())
-	// ServeContext waits for open connections, and the board keeps
-	// its connection until it powers off: close them all.
+	// The board keeps its connection until it powers off, so on
+	// shutdown close them all.
 	ll := &loggedListener{Listener: l, log: log, conns: map[*loggedConn]bool{}}
 	go func() {
 		<-ctx.Done()
+		l.Close()
 		ll.closeAll()
 	}()
-	return srv.ServeContext(ctx, ll)
+	var wg sync.WaitGroup
+	for {
+		c, err := ll.Accept()
+		if err != nil {
+			l.Close()
+			ll.closeAll()
+			wg.Wait()
+			if ctx.Err() != nil {
+				return nil
+			}
+			return err
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			fs.Serve(c)
+		}()
+	}
 }
 
 // activated is the listening socket systemd passed, if it did; see
@@ -85,10 +100,6 @@ func activated() (net.Listener, error) {
 	defer f.Close()
 	return net.FileListener(f)
 }
-
-type slogPrintf struct{ log *slog.Logger }
-
-func (s slogPrintf) Printf(format string, v ...any) { s.log.Info(fmt.Sprintf(format, v...)) }
 
 // loggedListener logs connections as they come and go, and keeps them
 // so that they can be closed.

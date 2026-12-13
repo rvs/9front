@@ -97,8 +97,7 @@ is nothing to test, the lab says so in a reply.
   - `nix boot -userland riscv64.tar.gz -sha commit kernel`: on the
     controller, a userland job by hand.
   - `nix 9p dir`: the 9P file server for the board's root
-    (`internal/rootfs` on `internal/ninep`, a copy of hugelgupf/p9 with
-    plain 9P2000 added; see NOTICE.md).
+    (`internal/rootfs`: plain 9P2000, one request at a time).
   - `nix qemu [-riscv64 ...]`: the `.github/ci/qemu` launcher of the
     checkout you are in, with the same flags and environment (see
     below).
