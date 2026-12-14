@@ -37,13 +37,15 @@ type rx struct {
 }
 
 // Watch reads con and feeds its lines to done until it returns true,
-// timeout passes or the console closes, which it reports with io.EOF.  The console is being read before start is called: a
-// machine prints as soon as it runs, and before start returns.  tick, if
-// not nil, is also polled between lines, so that a lingering verdict can
-// end the watch.  Everything read goes to raw, if not nil.
+// timeout passes or the console closes, which it reports with io.EOF.
+// The console is being read before start is called, and while it runs:
+// a machine prints as soon as it runs, and a style may take seconds to
+// start one.  Watch does not return before start has, and its error
+// is Watch's.  tick, if not nil, is also polled between lines, so that
+// a lingering verdict can end the watch.  Everything read goes to raw,
+// if not nil.
 func Watch(ctx context.Context, con Console, start func() error, raw io.Writer, timeout time.Duration,
-	done func(console.Line) bool, tick func(time.Duration) bool) (Watched, error) {
-	var w Watched
+	done func(console.Line) bool, tick func(time.Duration) bool) (w Watched, err error) {
 	t0 := time.Now()
 	ch := make(chan rx, 1024)
 	stop := make(chan struct{})
@@ -77,13 +79,18 @@ func Watch(ctx context.Context, con Console, start func() error, raw io.Writer, 
 			}
 		}
 	}()
+	started := make(chan error, 1)
+	starting := true
+	go func() { started <- start() }()
 	defer func() {
 		close(stop)
 		wg.Wait()
+		if starting {
+			if serr := <-started; err == nil {
+				err = serr
+			}
+		}
 	}()
-	if err := start(); err != nil {
-		return w, err
-	}
 
 	period := min(50*time.Millisecond, max(time.Millisecond, timeout/20))
 	idle := 4 * period
@@ -104,6 +111,11 @@ func Watch(ctx context.Context, con Console, start func() error, raw io.Writer, 
 		select {
 		case <-ctx.Done():
 			return w, ctx.Err()
+		case serr := <-started:
+			starting = false
+			if serr != nil {
+				return w, serr
+			}
 		case c := <-ch:
 			if errors.Is(c.err, io.EOF) {
 				sp.Flush(c.at, emit)

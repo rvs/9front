@@ -27,6 +27,13 @@ func (p *pipe) say(s string) {
 	p.mu.Unlock()
 }
 
+// end makes the console fail with err once what it holds is read.
+func (p *pipe) end(err error) {
+	p.mu.Lock()
+	p.fail = err
+	p.mu.Unlock()
+}
+
 func (p *pipe) ReadTimeout(b []byte, d time.Duration) (int, error) {
 	end := time.Now().Add(d)
 	for {
@@ -171,12 +178,74 @@ func TestWatchEndsWhileTheConsoleIsFlooding(t *testing.T) {
 func TestWatchEndsWhenTheConsoleCloses(t *testing.T) {
 	// an emulator that exits closes the console; what it printed last is a line
 	p := &pipe{}
-	w, err := Watch(t.Context(), p, func() error { p.say("Plan 9\r\nhalted"); p.fail = io.EOF; return nil }, nil, time.Minute,
+	w, err := Watch(t.Context(), p, func() error { p.say("Plan 9\r\nhalted"); p.end(io.EOF); return nil }, nil, time.Minute,
 		func(console.Line) bool { return false }, nil)
 	if err != nil || w.Done || !w.Closed || w.Elapsed > 2*time.Second {
 		t.Fatalf("Watch = %+v, %v", w, err)
 	}
 	if got := lines(w); got != "Plan 9|halted" {
 		t.Errorf("lines %q", got)
+	}
+}
+
+func TestWatchReadsWhileStartRuns(t *testing.T) {
+	// A style that takes seconds to start a machine must not leave
+	// what it prints unread: start does not return until the watch
+	// has seen the last line.
+	p := &pipe{}
+	seen := make(chan struct{})
+	var once sync.Once
+	w, err := Watch(t.Context(), p, func() error {
+		p.say("OpenSBI\r\nkernel\r\n")
+		select {
+		case <-seen:
+			return nil
+		case <-time.After(5 * time.Second):
+			return errors.New("the watch did not read while start ran")
+		}
+	}, nil, 10*time.Second, func(l console.Line) bool {
+		if l.Text == "kernel" {
+			once.Do(func() { close(seen) })
+		}
+		return false
+	}, func(time.Duration) bool {
+		select {
+		case <-seen:
+			return true
+		default:
+			return false
+		}
+	})
+	if err != nil || !w.Done {
+		t.Fatalf("Watch = %+v, %v", w, err)
+	}
+}
+
+func TestWatchWaitsForStartAndReturnsItsError(t *testing.T) {
+	// The verdict can come before start has finished, and start can
+	// still fail; the machine must not be touched until it has ended.
+	p := &pipe{}
+	var ended bool
+	boom := errors.New("boom")
+	w, err := Watch(t.Context(), p, func() error {
+		p.say("kernel\r\n")
+		time.Sleep(300 * time.Millisecond)
+		ended = true
+		return boom
+	}, nil, 10*time.Second, func(l console.Line) bool { return l.Text == "kernel" }, nil)
+	if !ended {
+		t.Error("Watch returned while start ran")
+	}
+	if err != boom || !w.Done {
+		t.Errorf("Watch = %+v, %v", w, err)
+	}
+}
+
+func TestWatchEndsAtOnceWhenStartFails(t *testing.T) {
+	t0 := time.Now()
+	_, err := Watch(t.Context(), &pipe{}, func() error { return errors.New("no power") }, nil, time.Minute,
+		func(console.Line) bool { return false }, nil)
+	if err == nil || err.Error() != "no power" || time.Since(t0) > 5*time.Second {
+		t.Errorf("err = %v after %v", err, time.Since(t0))
 	}
 }

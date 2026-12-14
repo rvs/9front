@@ -182,7 +182,7 @@ func TestRunErrors(t *testing.T) {
 
 func TestRunSaysWhenTheMachineStopped(t *testing.T) {
 	pass, fail := markers("bootargs is", "panic: ")
-	f := &fake{timeout: time.Minute, stopOK: true, onStart: func(p *pipe) { p.say("Plan 9\r\n"); p.fail = io.EOF }}
+	f := &fake{timeout: time.Minute, stopOK: true, onStart: func(p *pipe) { p.say("Plan 9\r\n"); p.end(io.EOF) }}
 	r, err := Run(t.Context(), f, Job{Nonce: "n", Pass: pass, Fail: fail})
 	if err != nil {
 		t.Fatal(err)

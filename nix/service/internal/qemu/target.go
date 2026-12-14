@@ -39,16 +39,6 @@ var (
 	defaultFail = []*regexp.Regexp{regexp.MustCompile(`panic: `)}
 )
 
-func markers(job, target, def []*regexp.Regexp) []*regexp.Regexp {
-	switch {
-	case job != nil:
-		return job
-	case target != nil:
-		return target
-	}
-	return def
-}
-
 // nvram is where the CI's root keeps the nvram that the kernel reads.
 const nvram = ".github/ci/cpu.nvram"
 
@@ -64,7 +54,7 @@ func (t *Target) Prepare(ctx context.Context, job boot.Job) (*boot.Boot, error) 
 		os.RemoveAll(dir)
 		return nil, err
 	}
-	rules := console.Rules{Nonce: job.Nonce, Pass: markers(job.Pass, t.Pass, defaultPass), Fail: markers(job.Fail, t.Fail, defaultFail)}
+	rules := console.Rules{Nonce: job.Nonce, Pass: boot.Markers(job.Pass, t.Pass, defaultPass), Fail: boot.Markers(job.Fail, t.Fail, defaultFail)}
 	timeout, linger := t.Timeout, t.Linger
 	if job.Timeout != 0 {
 		timeout = job.Timeout

@@ -15,6 +15,10 @@
 //
 // A machine that is not a board, an emulator, is a style too: its
 // Prepare makes the command line and its Start runs it.
+//
+// Run judges the console by its markers.  Drive is for tests that type
+// at the console and wait for what it prints, on any style whose console
+// can be typed at.
 package boot
 
 import (
@@ -44,6 +48,18 @@ type Job struct {
 	// Script, if not nil, is an rc script the booted system runs
 	// instead of the lab's tests; it needs a userland.
 	Script []byte
+}
+
+// Markers returns the patterns that decide a boot: the job's if it has
+// any, else the target's, else the style's own.
+func Markers(job, target, style []*regexp.Regexp) []*regexp.Regexp {
+	switch {
+	case job != nil:
+		return job
+	case target != nil:
+		return target
+	}
+	return style
 }
 
 // A Report is how a boot went.
@@ -81,6 +97,9 @@ type Boot struct {
 	// the boot has been watched to its end, and not when the job
 	// failed to start or the watch broke off: Close is.
 	Stop func(ctx context.Context) (ok bool, why string, err error)
+	// Input is where a driver types at the console; nil for a machine
+	// that cannot be typed at.
+	Input io.Writer
 	// Close frees what Prepare took, the console, a process, files.
 	// It is called once, whatever happened, after Stop.
 	Close func()
