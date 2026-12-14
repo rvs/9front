@@ -157,12 +157,8 @@ func dtc(ctx context.Context, stdin []byte, args ...string) ([]byte, error) {
 type VM struct {
 	*expect.Session
 	Cmd     []string
-	cmd     *exec.Cmd
-	stderr  *tail
+	proc    *Proc
 	console *tail
-	in      *os.File
-	out     *os.File
-	done    chan struct{}
 }
 
 // Start boots m.  The machine is killed when ctx is done or on Close.
@@ -177,35 +173,16 @@ func (m Machine) Start(ctx context.Context) (*VM, error) {
 // start runs argv, whose console is on its standard input and output,
 // and copies what the console prints to log if it is not nil.
 func start(ctx context.Context, argv []string, log io.Writer) (*VM, error) {
-	// The console is plain pipes: with -serial stdio qemu takes the
-	// bytes as they come.
-	inR, inW, err := os.Pipe()
+	p, err := NewProc(ctx, argv)
 	if err != nil {
 		return nil, err
 	}
-	outR, outW, err := os.Pipe()
-	if err != nil {
-		inR.Close()
-		inW.Close()
+	if err := p.Start(); err != nil {
+		p.Close()
 		return nil, err
 	}
-	v := &VM{Cmd: argv, stderr: &tail{max: 64 << 10}, console: &tail{max: 64 << 10}, in: inW, out: outR, done: make(chan struct{})}
-	v.cmd = exec.CommandContext(ctx, argv[0], argv[1:]...)
-	v.cmd.Stdin, v.cmd.Stdout, v.cmd.Stderr = inR, outW, v.stderr
-	v.cmd.SysProcAttr = procattr()
-	err = v.cmd.Start()
-	inR.Close()
-	outW.Close()
-	if err != nil {
-		inW.Close()
-		outR.Close()
-		return nil, err
-	}
-	go func() {
-		v.cmd.Wait()
-		close(v.done)
-	}()
-	v.Session = expect.New(outR, inW)
+	v := &VM{Cmd: argv, proc: p, console: &tail{max: 64 << 10}}
+	v.Session = expect.New(p.out, p.in)
 	v.Log = v.console
 	if log != nil {
 		v.Log = io.MultiWriter(v.console, log)
@@ -217,15 +194,12 @@ func start(ctx context.Context, argv []string, log io.Writer) (*VM, error) {
 func (v *VM) Console() string { return v.console.String() }
 
 // Stderr is what qemu said on its own account, the end of it.
-func (v *VM) Stderr() string { return v.stderr.String() }
+func (v *VM) Stderr() string { return v.proc.Stderr() }
 
 // Close kills the machine and waits for it.
 func (v *VM) Close() {
 	v.Session.Close()
-	v.cmd.Process.Kill()
-	<-v.done
-	v.in.Close()
-	v.out.Close()
+	v.proc.Close()
 }
 
 // tail keeps the last max bytes written to it.

@@ -23,6 +23,7 @@ type Console interface {
 type Watched struct {
 	Lines   []console.Line
 	Done    bool          // the judge was satisfied before the time ran out
+	Closed  bool          // the machine closed its console, which is how an emulator ends
 	Elapsed time.Duration // from start to the end of the watch
 }
 
@@ -35,8 +36,8 @@ type rx struct {
 	err  error
 }
 
-// Watch reads con and feeds its lines to done until it returns true or
-// timeout passes.  The console is being read before start is called: a
+// Watch reads con and feeds its lines to done until it returns true,
+// timeout passes or the console closes, which it reports with io.EOF.  The console is being read before start is called: a
 // machine prints as soon as it runs, and before start returns.  tick, if
 // not nil, is also polled between lines, so that a lingering verdict can
 // end the watch.  Everything read goes to raw, if not nil.
@@ -104,6 +105,11 @@ func Watch(ctx context.Context, con Console, start func() error, raw io.Writer, 
 		case <-ctx.Done():
 			return w, ctx.Err()
 		case c := <-ch:
+			if errors.Is(c.err, io.EOF) {
+				sp.Flush(c.at, emit)
+				w.Closed, w.Elapsed = true, c.at
+				return w, nil
+			}
 			if c.err != nil {
 				return w, fmt.Errorf("console: %w", c.err)
 			}

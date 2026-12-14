@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"regexp"
 	"strings"
 	"sync"
@@ -176,5 +177,17 @@ func TestRunErrors(t *testing.T) {
 	t0 := time.Now()
 	if _, err := Run(ctx, f, Job{}); !errors.Is(err, context.DeadlineExceeded) || f.got() != "prepare start close" || time.Since(t0) > time.Second {
 		t.Errorf("cancel: %v, calls %q after %v", err, f.got(), time.Since(t0))
+	}
+}
+
+func TestRunSaysWhenTheMachineStopped(t *testing.T) {
+	pass, fail := markers("bootargs is", "panic: ")
+	f := &fake{timeout: time.Minute, stopOK: true, onStart: func(p *pipe) { p.say("Plan 9\r\n"); p.fail = io.EOF }}
+	r, err := Run(t.Context(), f, Job{Nonce: "n", Pass: pass, Fail: fail})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Verdict != console.Fail || !strings.HasSuffix(r.Reason, "(the machine closed its console)") {
+		t.Errorf("verdict %v (%s)", r.Verdict, r.Reason)
 	}
 }

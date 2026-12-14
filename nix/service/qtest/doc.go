@@ -22,6 +22,11 @@
 // and the qemu-system of the architecture (x86_64 for 386 and amd64,
 // aarch64, riscv64), with KVM where the host offers it.
 //
+// TestBootTarget boots the kernel of the riscv64 root with the code of
+// nixy boot, on a QEMU target that holds the root as a tarball.  It takes
+// -roots too, and without it is skipped, strict or not: the CI's step that
+// runs every test but TestSmoke has no roots.
+//
 // -keep DIR leaves, for each test, what it booted: the console log, and
 // the device tree and the kernel's ELF where it made them.
 //

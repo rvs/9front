@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"strings"
 	"sync"
@@ -164,5 +165,18 @@ func TestWatchEndsWhileTheConsoleIsFlooding(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the watch hung at its end")
+	}
+}
+
+func TestWatchEndsWhenTheConsoleCloses(t *testing.T) {
+	// an emulator that exits closes the console; what it printed last is a line
+	p := &pipe{}
+	w, err := Watch(t.Context(), p, func() error { p.say("Plan 9\r\nhalted"); p.fail = io.EOF; return nil }, nil, time.Minute,
+		func(console.Line) bool { return false }, nil)
+	if err != nil || w.Done || !w.Closed || w.Elapsed > 2*time.Second {
+		t.Fatalf("Watch = %+v, %v", w, err)
+	}
+	if got := lines(w); got != "Plan 9|halted" {
+		t.Errorf("lines %q", got)
 	}
 }

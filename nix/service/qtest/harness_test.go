@@ -19,7 +19,7 @@ import (
 
 var (
 	root    = flag.String("root", os.Getenv("QTEST_ROOT"), "directory with riscv64/<kernel>, the kernels to boot")
-	roots   = flag.String("roots", os.Getenv("QTEST_ROOTS"), "directory with root-<arch>.tar.gz, the complete roots that the CI packs, for TestSmoke")
+	roots   = flag.String("roots", os.Getenv("QTEST_ROOTS"), "directory with root-<arch>.tar.gz, the complete roots that the CI packs, for TestSmoke and the tests of nixy boot")
 	keep    = flag.String("keep", os.Getenv("QTEST_KEEP"), "directory for the console logs, device trees and ELFs")
 	qemudir = flag.String("qemudir", os.Getenv("QTEST_QEMUDIR"), "directory with the qemu-system-* to run; the PATH's if empty")
 	strict  = flag.Bool("strict", os.Getenv("QTEST_STRICT") != "", "fail, not skip, a test whose tools or files are missing")

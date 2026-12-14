@@ -109,7 +109,7 @@ func Run(ctx context.Context, m Machine, job Job) (Report, error) {
 		j = console.NewDirect(console.Rules{Nonce: job.Nonce, Pass: job.Pass, Fail: job.Fail})
 	}
 	var decidedAt time.Duration
-	decided := func(at time.Duration) bool {
+	lingered := func(at time.Duration) bool {
 		return j.Result().Verdict != console.Pending && at >= decidedAt+b.Linger
 	}
 	w, err := Watch(ctx, b.Console, func() error { return b.Start(ctx) }, job.RawLog, b.Timeout,
@@ -117,16 +117,20 @@ func Run(ctx context.Context, m Machine, job Job) (Report, error) {
 			if j.Result().Verdict == console.Pending && j.Feed(l) {
 				decidedAt = l.At
 			}
-			return decided(l.At)
-		}, decided)
+			return lingered(l.At)
+		}, lingered)
 	if err != nil {
 		return r, err
 	}
 	r.Duration = w.Elapsed
-	if j.Result().Verdict != console.Pending {
+	decided := j.Result().Verdict != console.Pending
+	if decided {
 		r.Duration = decidedAt
 	}
 	r.Result = j.Finish()
+	if w.Closed && !decided {
+		r.Reason += " (the machine closed its console)"
+	}
 	r.Lines = w.Lines
 	r.Healthy, r.Health, err = b.Stop(ctx)
 	return r, err
