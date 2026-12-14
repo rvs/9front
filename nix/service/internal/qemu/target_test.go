@@ -13,16 +13,17 @@ import (
 	"bvflab/internal/console"
 )
 
-// scripted writes a qemu that finds the kernel and the root in its
-// arguments and then runs body.
+// scripted writes a qemu that finds the kernel, the root and the kernel's
+// command line in its arguments and then runs body.
 func scripted(t *testing.T, body string) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "qemu-scripted")
 	script := `#!/bin/sh
-kernel= root= nvram=
+kernel= root= nvram= append=
 while [ $# -gt 0 ]; do
 	case $1 in
 	-kernel) kernel=$2; shift ;;
+	-append) append=$2; shift ;;
 	-fsdev) root=${2#*path=}; root=${root%%,*}; shift ;;
 	-drive) nvram=${2#file=}; nvram=${nvram%%,*}; shift ;;
 	esac
@@ -93,6 +94,22 @@ func TestTargetBootsTheJobsKernelOnTheTargetsRoot(t *testing.T) {
 	// the files of the job are gone, and the process with them
 	if ents, _ := os.ReadDir(tr.Dir); len(ents) != 0 {
 		t.Errorf("left in Dir: %v", ents)
+	}
+}
+
+func TestTargetGivesTheKernelTheJobsCommandLine(t *testing.T) {
+	tr := target(t, `echo "args $append"; `+prompt, t.TempDir())
+	for _, c := range []struct{ args, want string }{
+		{"", "args console=0 user=glenda service=terminal nobootprompt=virtio9p nvram=/dev/sdF0/data|"},
+		{"console=0 service=cpu", "args console=0 service=cpu|"},
+	} {
+		r, err := boot.Run(t.Context(), tr, boot.Job{Nonce: "n", Kernel: []byte("K"), BootArgs: c.args})
+		if err != nil || r.Verdict != console.Pass {
+			t.Fatalf("%v, %+v", err, r.Result)
+		}
+		if !strings.Contains(text(r), c.want) {
+			t.Errorf("console lacks %q: %s", c.want, text(r))
+		}
 	}
 }
 

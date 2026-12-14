@@ -89,6 +89,9 @@ func (t *Target) Prepare(ctx context.Context, job boot.Job) (*boot.Boot, error) 
 func (t *Target) process(ctx context.Context, dir string, job boot.Job) (*Proc, error) {
 	b := t.Boot
 	b.Dir, b.Log = dir, nil
+	if job.BootArgs != "" {
+		b.Args = job.BootArgs
+	}
 	var err error
 	if b.Root, err = t.root(ctx, dir, job); err != nil {
 		return nil, err

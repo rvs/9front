@@ -25,6 +25,7 @@ type Boot struct {
 	Root    string    // directory the kernel mounts as its root
 	Nvram   string    // file of the nvram drive, .github/ci/cpu.nvram
 	Service string    // the kernel's service= setting; terminal
+	Args    string    // the kernel's command line, instead of the one Service and the nvram make
 	Mem     string    // RAM; 512M
 	SMP     int       // CPUs; 1
 	NoNet   bool      // no network card
@@ -95,7 +96,10 @@ func (b Boot) Cmdline(ctx context.Context) ([]string, error) {
 	if b.Binary == "" {
 		b.Binary = a.binary
 	}
-	cmdline := "console=0 user=glenda service=" + b.Service + " nobootprompt=virtio9p nvram=/dev/sdF0/data"
+	cmdline := b.Args
+	if cmdline == "" {
+		cmdline = "console=0 user=glenda service=" + b.Service + " nobootprompt=virtio9p nvram=/dev/sdF0/data"
+	}
 	args := []string{
 		"-m", b.Mem, "-smp", strconv.Itoa(b.SMP), "-display", "none", "-monitor", "none", "-serial", "stdio", "-no-reboot",
 		"-drive", "file=" + b.Nvram + ",if=none,id=nvram,format=raw,readonly=on",

@@ -67,6 +67,28 @@ func TestBootOptions(t *testing.T) {
 	}
 }
 
+func TestBootArgsReplaceTheCommandLine(t *testing.T) {
+	dir := t.TempDir()
+	argv, err := Boot{Arch: "amd64", Kernel: "k", Root: "/r", Nvram: "/n", Service: "cpu", Accel: "tcg", Args: "console=0 x=1"}.Cmdline(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := " " + strings.Join(argv, " ") + " "
+	if !strings.Contains(got, " -append console=0 x=1 ") || strings.Contains(got, "service=") {
+		t.Errorf("command line:%s", got)
+	}
+	if _, err := (Boot{Arch: "arm64", Kernel: "k", Accel: "tcg", Dir: dir, Name: "x", Args: "console=0 x=1"}).Cmdline(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "x.ini"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "console=0\nx=1\n*maxmem=0x60000000\n*ncpu=1\n"; string(b) != want {
+		t.Errorf("parameters %q, want %q", b, want)
+	}
+}
+
 func TestBootParams(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := (Boot{Arch: "arm64", Kernel: "k", Mem: "1G", SMP: 4, Service: "cpu", Accel: "tcg", Dir: dir, Name: "x"}).Cmdline(context.Background()); err != nil {
