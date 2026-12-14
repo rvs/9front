@@ -258,3 +258,44 @@ func TestUserlandTimeouts(t *testing.T) {
 }
 
 func withJob(lines ...string) []string { return append(append([]string(nil), job...), lines...) }
+
+func TestDirect(t *testing.T) {
+	var j Judge = NewDirect(rules())
+	if !feed(j.(*Classifier), "OpenSBI v1.7", "Plan 9", "init: starting /bin/rc", "BVF-LAB-TESTS-START n0nce", "BVF-SMOKE-PASS") {
+		t.Fatal("not done")
+	}
+	r := j.Result()
+	if r.Verdict != Pass || r.Stage != StageTests {
+		t.Fatalf("verdict %v at %v (%s)", r.Verdict, r.Stage, r.Reason)
+	}
+	if r.Stamps[StageKernel] != 0 || r.Stamps[StageRoot] != 2*time.Second {
+		t.Errorf("stamps %v", r.Stamps)
+	}
+}
+
+func TestDirectIgnoresTheLoaderMarkers(t *testing.T) {
+	// the board's banners mean nothing here, and a Linux line is no lab fault
+	c := NewDirect(rules())
+	if feed(c, "Hart Software Services", "U-Boot 2022.01", "Linux version 6.1") {
+		t.Fatalf("decided: %+v", c.Result())
+	}
+	if r := c.Finish(); r.Verdict != Fail || r.Stage != StageKernel {
+		t.Errorf("verdict %v at %v (%s)", r.Verdict, r.Stage, r.Reason)
+	}
+}
+
+func TestDirectFailAndSilence(t *testing.T) {
+	c := NewDirect(rules())
+	if !feed(c, "Plan 9", "panic: kernel fault") || c.Result().Verdict != Fail {
+		t.Errorf("panic: %+v", c.Result())
+	}
+	c = NewDirect(rules())
+	if r := c.Finish(); r.Verdict != Infra || !strings.Contains(r.Reason, "did the machine start") {
+		t.Errorf("silence: %+v", r)
+	}
+	c = NewDirect(rules())
+	feed(c, "Plan 9", "init: starting /bin/rc")
+	if r := c.Finish(); r.Verdict != Fail || r.Stage != StageRoot {
+		t.Errorf("root, no tests: %+v", r)
+	}
+}

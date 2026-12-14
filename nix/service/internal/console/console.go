@@ -1,11 +1,13 @@
-// Package console turns the board's serial output into a verdict.
+// Package console turns a machine's serial output into a verdict.
 //
-// A job's console runs through HSS, U-Boot, the job script ci.scr and
-// then the kernel.  The classifier tracks how far the boot got, so that
-// a run which never reached the kernel is reported as a lab fault
-// (Infra) rather than as a failure of the commit under test, and it only
-// believes pass/fail markers printed after U-Boot started this job's
-// kernel, identified by the per-job nonce that ci.scr echoes.
+// A BeagleV-Fire job's console runs through HSS, U-Boot, the job script
+// ci.scr and then the kernel.  The classifier tracks how far the boot
+// got, so that a run which never reached the kernel is reported as a lab
+// fault (Infra) rather than as a failure of the commit under test, and it
+// only believes pass/fail markers printed after U-Boot started this job's
+// kernel, identified by the per-job nonce that ci.scr echoes.  A machine
+// with no loader of its own to follow, an emulator or a card that a host
+// loads, has the classifier of NewDirect.
 package console
 
 import (
@@ -75,14 +77,35 @@ var (
 	reTests    = regexp.MustCompile(`^BVF-LAB-TESTS-START (\S+)`)
 )
 
+// A Judge classifies a console a line at a time.  *Classifier is one.
+type Judge interface {
+	// Feed consumes one line and reports whether the verdict is final.
+	Feed(Line) bool
+	// Result returns the verdict so far.
+	Result() Result
+	// Finish settles the verdict when the job times out.
+	Finish() Result
+}
+
 type Classifier struct {
 	rules  Rules
+	direct bool
 	lines  int
 	result Result
 }
 
 func NewClassifier(r Rules) *Classifier {
 	return &Classifier{rules: r, result: Result{Stamps: map[Stage]time.Duration{}}}
+}
+
+// NewDirect returns the classifier of a machine that starts the kernel
+// itself: whatever the machine prints first is taken to be the kernel's,
+// so that a machine that prints nothing is a lab fault, and any other
+// failure is the kernel's.
+func NewDirect(r Rules) *Classifier {
+	c := NewClassifier(r)
+	c.direct = true
+	return c
 }
 
 func (c *Classifier) reach(s Stage, at time.Duration) {
@@ -104,6 +127,9 @@ func (c *Classifier) Feed(l Line) bool {
 		return true
 	}
 	c.lines++
+	if c.direct {
+		c.reach(StageKernel, l.At)
+	}
 	t := l.Text
 	st := c.result.Stage
 	switch {
@@ -167,7 +193,9 @@ func (c *Classifier) Finish() Result {
 	}
 	switch c.result.Stage {
 	case StageNone:
-		if c.lines == 0 {
+		if c.direct {
+			c.decide(Infra, "no console output: did the machine start?")
+		} else if c.lines == 0 {
 			c.decide(Infra, "no console output: is the board powered and the UART connected?")
 		} else {
 			c.decide(Infra, "no HSS banner: the board did not power-cycle")
