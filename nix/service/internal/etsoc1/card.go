@@ -9,6 +9,10 @@
 // the kernel, a device tree and a cleared configuration page on the
 // host over ssh, checks them there, boots them, and drives the console
 // while 9front runs from its RAM disk.
+//
+// A Target is the card as a boot.Machine, the style of boot of a card
+// that a host loads: nixy boot judges the console by its markers.  Run
+// drives the same boot with checks.
 package etsoc1
 
 import (
@@ -19,10 +23,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"bvflab/internal/boot"
 	"bvflab/internal/expect"
 	"bvflab/internal/serial"
 	"bvflab/internal/sshcmd"
@@ -50,7 +56,11 @@ type Card struct {
 	// Busy lists processes on the host that mean someone else is
 	// using the card, as pgrep -f patterns; see DefaultBusy.
 	Busy []string
-	// Timeout bounds each wait for the console; 60 s if zero.
+	// Guard is a command for sh, run here, that must succeed before
+	// the card is used.
+	Guard string
+	// Timeout bounds each wait for the console, and a boot's wait for
+	// its verdict; 60 s if zero.
 	Timeout time.Duration
 	// Log, if not nil, gets the console's output too.
 	Log io.Writer
@@ -89,8 +99,13 @@ func pattern(names []string) string {
 	return strings.Join(p, "|")
 }
 
-// Free fails if the host runs a workload in Busy.
+// Free fails if the guard does, or the host runs a workload in Busy.
 func (c *Card) Free(ctx context.Context) error {
+	if c.Guard != "" {
+		if b, err := exec.CommandContext(ctx, "sh", "-c", c.Guard).CombinedOutput(); err != nil {
+			return fmt.Errorf("etsoc1: guard: %v: %s", err, strings.TrimSpace(string(b)))
+		}
+	}
 	busy := c.Busy
 	if busy == nil {
 		busy = DefaultBusy
@@ -223,89 +238,42 @@ func (c *Card) Run(ctx context.Context, im Images, checks []Check, out string, r
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		return nil, err
 	}
-	if err := c.Free(ctx); err != nil {
-		return nil, err
-	}
-	baud := c.Baud
-	if baud == 0 {
-		baud = 115200
-	}
-	con, err := serial.OpenConsole(c.Console, baud)
-	if err != nil {
-		return nil, err
-	}
-	defer con.Close()
-	if c.SP != "" {
-		stop, err := logPort(c.SP, baud, filepath.Join(out, "sp.log"))
-		if err != nil {
-			return nil, err
-		}
-		defer stop()
-	}
-	clog, err := os.Create(filepath.Join(out, "console.log"))
-	if err != nil {
-		return nil, err
-	}
-	defer clog.Close()
-	elog, err := os.Create(filepath.Join(out, "et-maxion.log"))
-	if err != nil {
-		return nil, err
-	}
-	defer elog.Close()
-
-	con.Discard()
-	s := expect.New(con, slowWriter{con, c.TypeDelay})
-	defer s.Close()
-	s.Log = clog
-	if c.Log != nil {
-		s.Log = io.MultiWriter(clog, c.Log)
-	}
-	s.Timeout = c.Timeout
-	if s.Timeout == 0 {
-		s.Timeout = 60 * time.Second
-	}
-	// The console must be read while et-maxion writes the images:
-	// OpenSBI prints as soon as it starts.
-	booted := make(chan error, 1)
-	go func() {
-		err := c.boot(ctx, im, elog)
-		if err != nil {
-			con.Close() // ends the first check's wait
-		}
-		booted <- err
-	}()
-
+	t := &Target{Card: *c, Firmware: im.Firmware, DTB: im.DTB, Out: out}
 	var results []Result
-	failed := false
-	for i, ch := range checks {
-		r := Result{Name: ch.Name, Err: ErrNotRun}
-		if !failed {
-			r.Err = expect.Script(s, ch.Script)
-			fmt.Fprintf(clog, "\n[etsoc1: %s: %s]\n", ch.Name, verdict(r.Err))
-			failed = r.Err != nil
+	_, _, err := boot.Drive(ctx, t, boot.Job{Kernel: im.Kernel}, func(s *expect.Session, started func() error) error {
+		clog, err := os.Create(filepath.Join(out, "console.log"))
+		if err != nil {
+			return err
 		}
-		if i == 0 {
-			// A failed boot fails the card, not the check.
-			if err := <-booted; err != nil {
-				return nil, err
+		defer clog.Close()
+		s.Log = clog
+		if c.Log != nil {
+			s.Log = io.MultiWriter(clog, c.Log)
+		}
+		s.Timeout = c.Timeout
+		if s.Timeout == 0 {
+			s.Timeout = 60 * time.Second
+		}
+		failed := false
+		for i, ch := range checks {
+			r := Result{Name: ch.Name, Err: ErrNotRun}
+			if !failed {
+				r.Err = expect.Script(s, ch.Script)
+				fmt.Fprintf(clog, "\n[etsoc1: %s: %s]\n", ch.Name, verdict(r.Err))
+				failed = r.Err != nil
+			}
+			if i == 0 && started() != nil {
+				// A failed boot fails the card, not the check.
+				return nil
+			}
+			results = append(results, r)
+			if report != nil {
+				report(r)
 			}
 		}
-		results = append(results, r)
-		if report != nil {
-			report(r)
-		}
-	}
-	if len(checks) == 0 {
-		if err := <-booted; err != nil {
-			return nil, err
-		}
-	}
-	if !c.Keep {
-		if err := c.Stop(context.WithoutCancel(ctx)); err != nil {
-			return results, fmt.Errorf("etsoc1: stopping the Maxion: %w", err)
-		}
-	}
-	return results, nil
+		return nil
+	})
+	return results, err
 }
 
 func verdict(err error) string {

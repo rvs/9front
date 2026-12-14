@@ -17,7 +17,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"os/exec"
 	"os/signal"
 	"strings"
 	"syscall"
@@ -97,11 +96,6 @@ func run(args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if *guard != "" {
-		if b, err := exec.CommandContext(ctx, "sh", "-c", *guard).CombinedOutput(); err != nil {
-			return fmt.Errorf("guard: %v: %s", err, strings.TrimSpace(string(b)))
-		}
-	}
 	if err := os.MkdirAll(*out, 0o755); err != nil {
 		return err
 	}
@@ -117,7 +111,7 @@ func run(args []string) error {
 		return err
 	}
 	card := &etsoc1.Card{
-		Host: *host, Console: *console, SP: *sp,
+		Host: *host, Console: *console, SP: *sp, Guard: *guard,
 		TypeDelay: *delay, Timeout: *timeout, Keep: *keep,
 	}
 	if lines != nil {
