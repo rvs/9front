@@ -1,7 +1,8 @@
-// Package qemu starts the QEMU machines of the kernel tests from Go, as
-// the CI's qemutest.sh does: a machine described by a few settings, its
-// device tree edited from the machine's own, its console driven with
-// package expect.
+// Package qemu starts the QEMU machines of the kernel tests from Go: a
+// Boot is a kernel on its root, as the smoke tests boot it on any of the
+// four architectures; a Machine is a RISC-V machine described by a few
+// settings, its device tree edited from the machine's own.  The console
+// of either is driven with package expect.
 package qemu
 
 import (
@@ -19,7 +20,7 @@ import (
 )
 
 // A Machine is a QEMU RISC-V machine for a kernel test.  A zero field
-// takes the default of qemutest.sh.
+// takes the default noted by it.
 type Machine struct {
 	Kernel string     // file to boot
 	Board  string     // -M; virt
@@ -170,6 +171,12 @@ func (m Machine) Start(ctx context.Context) (*VM, error) {
 	if err != nil {
 		return nil, err
 	}
+	return start(ctx, argv, m.Log)
+}
+
+// start runs argv, whose console is on its standard input and output,
+// and copies what the console prints to log if it is not nil.
+func start(ctx context.Context, argv []string, log io.Writer) (*VM, error) {
 	// The console is plain pipes: with -serial stdio qemu takes the
 	// bytes as they come.
 	inR, inW, err := os.Pipe()
@@ -200,8 +207,8 @@ func (m Machine) Start(ctx context.Context) (*VM, error) {
 	}()
 	v.Session = expect.New(outR, inW)
 	v.Log = v.console
-	if m.Log != nil {
-		v.Log = io.MultiWriter(v.console, m.Log)
+	if log != nil {
+		v.Log = io.MultiWriter(v.console, log)
 	}
 	return v, nil
 }

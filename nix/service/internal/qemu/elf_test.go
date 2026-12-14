@@ -15,7 +15,7 @@ func TestWrapELF(t *testing.T) {
 		k[i] = byte(i)
 	}
 	b := wrapELF(k, addr)
-	// the bytes that qemutest.sh's python made for the same kernel
+	// the ELF is fixed, byte for byte
 	if got, want := fmt.Sprintf("%x", sha256.Sum256(b)), "f8b8c630e42f451537d86cf2ef830e6a880036451beef7c1b11dce89f18449d7"; got != want {
 		t.Errorf("sha256 %s, want %s", got, want)
 	}
