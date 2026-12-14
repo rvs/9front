@@ -1,13 +1,21 @@
-// Bvf-lab boots kernels built by GitHub Actions on a BeagleV-Fire and
-// reports the results as check runs.
+// Nixy boots kernels on the machines of a lab: kernels that GitHub
+// Actions builds, on the BeagleV-Fire, with the results reported as
+// check runs, and local kernels on any target.
 //
-//	nixy boot [-config file] [-raw file] kernel
-//	nixy boot -recover
+//	nixy boot [-config file] [-target name] [-raw file] kernel
+//	nixy boot [-config file] [-target name] -recover
+//	nixy boot [-config file] -list
 //	nixy serve [-config file]
 //	nixy plan [-config file]
 //	nixy agent [-config file]
 //	nixy remote [-config file]
 //	nixy 9p [-listen addr] [-v] dir
+//
+// boot boots a kernel on a target and prints its console and the
+// verdict.  The default target, bvf, is the lab's BeagleV-Fire, which
+// the configuration's own keys describe; the others are in its
+// "targets", each of a style of boot, such as qemu or etsoc1, and
+// -list shows them (see package target).
 //
 // serve and plan run on the controller, which holds the GitHub App's
 // key; agent runs next to the board and remote is the forced command
@@ -33,7 +41,7 @@ func main() {
 	var err error
 	switch os.Args[1] {
 	case "boot":
-		err = boot(os.Args[2:])
+		err = runBoot(os.Args[2:])
 	case "serve":
 		err = serve(os.Args[2:])
 	case "plan":

@@ -1,6 +1,8 @@
 package qtest
 
 import (
+	"encoding/json"
+	"log/slog"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -8,8 +10,10 @@ import (
 	"time"
 
 	nixboot "bvflab/internal/boot"
+	"bvflab/internal/config"
 	"bvflab/internal/console"
 	"bvflab/internal/qemu"
+	"bvflab/internal/target"
 )
 
 // bootroot returns what a test of nixy boot boots: the tarball of the
@@ -54,6 +58,41 @@ func TestBootTarget(t *testing.T) {
 			tail = append(tail, l.Text)
 		}
 		t.Fatalf("verdict %v: %s\n%s", r.Verdict, r.Reason, strings.Join(tail, "\n"))
+	}
+	t.Logf("booted in %v", r.Duration.Round(time.Second))
+}
+
+// TestBootTargetFromTheConfiguration is the same boot, of the target that
+// a configuration names: what nixy boot -target does.
+func TestBootTargetFromTheConfiguration(t *testing.T) {
+	t.Parallel()
+	tarball, kernel := bootroot(t)
+	stanza, err := json.Marshal(map[string]any{"targets": map[string]any{"vm": map[string]any{
+		"style": "qemu", "arch": "riscv64", "binary": qemubin("riscv64"), "root": tarball,
+		"dir": t.TempDir(), "timeout": "5m"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.ParseLocal(stanza)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tg, err := target.Find(cfg, "vm", slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner, closeIt, err := tg.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeIt()
+	slot(t)
+	r, err := runner.Run(t.Context(), nixboot.Job{Nonce: "qtest", Kernel: kernel})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Verdict != console.Pass || !r.Healthy {
+		t.Fatalf("verdict %v: %s", r.Verdict, r.Reason)
 	}
 	t.Logf("booted in %v", r.Duration.Round(time.Second))
 }

@@ -1,0 +1,322 @@
+package target
+
+import (
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"unsafe"
+
+	"bvflab/internal/agent"
+	"bvflab/internal/board"
+	"bvflab/internal/boot"
+	"bvflab/internal/config"
+	"bvflab/internal/console"
+)
+
+// load parses a configuration whose state directory is a temporary one;
+// the stanzas are the body of "targets".
+func load(t *testing.T, own, targets string) *config.Config {
+	t.Helper()
+	if own != "" {
+		own += ","
+	}
+	cfg, err := config.ParseLocal([]byte(`{` + own + `"state_dir":"` + t.TempDir() + `/state","targets":{` + targets + `}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cfg
+}
+
+// openPTY returns the master side and the path of the slave side.
+func openPTY(t *testing.T) (*os.File, string) {
+	t.Helper()
+	m, err := os.OpenFile("/dev/ptmx", os.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		t.Skipf("no ptys: %v", err)
+	}
+	t.Cleanup(func() { m.Close() })
+	var unlock int32
+	if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, m.Fd(), syscall.TIOCSPTLCK, uintptr(unsafe.Pointer(&unlock))); e != 0 {
+		t.Fatal(e)
+	}
+	var n uint32
+	if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, m.Fd(), syscall.TIOCGPTN, uintptr(unsafe.Pointer(&n))); e != 0 {
+		t.Fatal(e)
+	}
+	return m, "/dev/pts/" + strconv.Itoa(int(n))
+}
+
+func TestListHasTheBoardFirstAndTheStanzasByName(t *testing.T) {
+	cfg := load(t, "", `"vm":{"style":"qemu","arch":"riscv64"},"et":{"style":"etsoc1"},"odd":{"style":"nonesuch"}`)
+	var got []string
+	for _, i := range List(cfg) {
+		got = append(got, i.Name+":"+i.Style)
+		if i.Doc == "" {
+			t.Errorf("%s has no doc", i.Name)
+		}
+	}
+	if want := "bvf:uboot et:etsoc1 odd:nonesuch vm:qemu"; strings.Join(got, " ") != want {
+		t.Errorf("list %v, want %s", got, want)
+	}
+}
+
+func TestEveryStyleSaysWhatItIs(t *testing.T) {
+	seen := map[string]bool{}
+	for _, s := range Styles() {
+		if s.Name == "" || s.Doc == "" || s.Parse == nil || seen[s.Name] {
+			t.Errorf("style %+v is not one", s)
+		}
+		seen[s.Name] = true
+		if got, ok := style(s.Name); !ok || got.Name != s.Name {
+			t.Errorf("style %q cannot be found", s.Name)
+		}
+	}
+}
+
+func TestOpenRefusesWhatItDoesNotKnow(t *testing.T) {
+	cfg := load(t, "", `"vm":{"style":"qemu","arch":"riscv64"},"odd":{"style":"nonesuch"}`)
+	for _, tc := range []struct{ name, want string }{
+		{"nope", `no target "nope", only bvf, odd, vm`},
+		{"odd", `no style "nonesuch", only etsoc1, qemu, uboot`},
+	} {
+		if _, err := Find(cfg, tc.name, slog.New(slog.DiscardHandler)); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want mention of %q", tc.name, err, tc.want)
+		}
+	}
+}
+
+// fakeQEMU is a qemu that prints what the kernel would and then waits.
+func fakeQEMU(t *testing.T, body string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "qemu-fake")
+	script := "#!/bin/sh\nwhile [ $# -gt 0 ]; do case $1 in -kernel) kernel=$2; shift ;; -append) append=$2; shift ;; esac; shift; done\n" + body
+	if err := os.WriteFile(p, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestQEMUStanzaBootsAKernel(t *testing.T) {
+	bin := fakeQEMU(t, `echo "kernel $(cat $kernel)"; echo "args $append"; printf '%% '; exec sleep 30`)
+	cfg := load(t, "", `"vm":{"style":"qemu","arch":"riscv64","binary":"`+bin+`","accel":"tcg","root":"`+t.TempDir()+`","dir":"`+t.TempDir()+`","timeout":"20s","linger":"50ms","boot_args":"console=0 service=cpu"}`)
+	tg, err := Find(cfg, "vm", slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tg.Name != "vm" || tg.Style != "qemu" || tg.Lock != "" || !tg.Userland || tg.Script || !tg.BootArgs {
+		t.Errorf("target %+v", tg)
+	}
+	runner, closeIt, err := tg.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeIt()
+	r, err := runner.Run(t.Context(), boot.Job{Nonce: "n", Kernel: []byte("KERNEL")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var text []string
+	for _, l := range r.Lines {
+		text = append(text, l.Text)
+	}
+	if r.Verdict != console.Pass || !r.Healthy {
+		t.Fatalf("verdict %v (%s): %v", r.Verdict, r.Reason, text)
+	}
+	if got := strings.Join(text, "|"); !strings.Contains(got, "kernel KERNEL|args console=0 service=cpu|") {
+		t.Errorf("console %s", got)
+	}
+	r, err = runner.Run(t.Context(), boot.Job{Nonce: "n", Kernel: []byte("K"), BootArgs: "console=0 x=1"})
+	if err != nil || r.Verdict != console.Pass {
+		t.Fatalf("%v, %+v", err, r.Result)
+	}
+	if got := r.Lines[len(r.Lines)-2].Text; got != "args console=0 x=1" {
+		t.Errorf("the job's command line did not replace the target's: %q", got)
+	}
+}
+
+func TestQEMUStanzaIsStrict(t *testing.T) {
+	for _, tc := range []struct{ stanza, want string }{
+		{`"style":"qemu"`, "arch"},
+		{`"style":"qemu","arch":"mips"`, "arch"},
+		{`"style":"qemu","arch":"riscv64","mem":512`, "mem"},
+		{`"style":"qemu","arch":"riscv64","cpus":2`, "cpus"},
+		{`"style":"qemu","arch":"riscv64","timeout":"soon"`, "timeout"},
+		{`"style":"qemu","arch":"riscv64","pass":["("]`, "pass"},
+		{`"style":"qemu","arch":"riscv64","fail":["("]`, "fail"},
+	} {
+		cfg := load(t, "", `"vm":{`+tc.stanza+`}`)
+		_, err := Find(cfg, "vm", slog.New(slog.DiscardHandler))
+		if err == nil || !strings.Contains(err.Error(), "targets.vm") || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want targets.vm and %q", tc.stanza, err, tc.want)
+		}
+	}
+}
+
+func TestETSoC1Stanza(t *testing.T) {
+	dir := t.TempDir()
+	fw := filepath.Join(dir, "fw_jump.bin")
+	if err := os.WriteFile(fw, []byte("FW"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const card = `"style":"etsoc1","host":"root@card","console":"/dev/null"`
+	log := slog.New(slog.DiscardHandler)
+	cfg := load(t, "", `"et":{`+card+`,"firmware":"`+fw+`","harts":2,"type_delay":"5ms","busy":["campaign"],"pass":["Plan 9"]}`)
+	tg, err := Find(cfg, "et", log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tg.Style != "etsoc1" || tg.Userland || tg.Script || !tg.BootArgs || tg.Lock != filepath.Join(cfg.StateDir, "lock-et") {
+		t.Errorf("target %+v", tg)
+	}
+	for _, tc := range []struct{ stanza, want string }{
+		{card, "firmware is required"},
+		{`"style":"etsoc1","console":"/dev/null","firmware":"` + fw + `"`, "host is required"},
+		{`"style":"etsoc1","host":"root@card","firmware":"` + fw + `"`, "console is required"},
+		{card + `,"firmware":"` + dir + `/nonesuch"`, "firmware"},
+		{card + `,"firmware":"` + fw + `","dtb":"` + dir + `/nonesuch"`, "dtb"},
+		{card + `,"firmware":"` + fw + `","harts":9`, "harts"},
+		{card + `,"firmware":"` + fw + `","cores":9`, "cores"},
+		{card + `,"firmware":"` + fw + `","fail":["("]`, "fail"},
+	} {
+		cfg := load(t, "", `"et":{`+tc.stanza+`}`)
+		_, err := Find(cfg, "et", log)
+		if err == nil || !strings.Contains(err.Error(), "targets.et") || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want targets.et and %q", tc.stanza, err, tc.want)
+		}
+	}
+}
+
+func TestETSoC1WithADeviceTreeTakesNoCommandLine(t *testing.T) {
+	dir := t.TempDir()
+	for _, f := range []string{"fw", "dtb"} {
+		if err := os.WriteFile(filepath.Join(dir, f), []byte(f), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := load(t, "", `"et":{"style":"etsoc1","host":"root@card","console":"/dev/null","firmware":"`+dir+`/fw","dtb":"`+dir+`/dtb"}`)
+	tg, err := Find(cfg, "et", slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tg.BootArgs {
+		t.Errorf("a device tree that was made takes the job's command line")
+	}
+}
+
+func TestUbootStanzaIsABoardOfItsOwn(t *testing.T) {
+	_, pts := openPTY(t)
+	log := slog.New(slog.DiscardHandler)
+	cfg := load(t, "", `"bvf2":{"style":"uboot","serial":"`+pts+`","board_host":"lab@10.45.0.61","power_unit":"bvf2-power@%s.service"}`)
+	tg, err := Find(cfg, "bvf2", log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tg.Style != "uboot" || tg.Userland || tg.Script || !tg.BootArgs || tg.Lock != filepath.Join(cfg.StateDir, "lock-bvf2") {
+		t.Errorf("target %+v", tg)
+	}
+	runner, closeIt, err := tg.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := runner.(*board.Board); !ok {
+		t.Errorf("runner is a %T", runner)
+	}
+	closeIt()
+	// the board of the file is not the stanza's
+	if _, err := Find(load(t, "", `"bvf2":{"style":"uboot"}`), "bvf2", log); err == nil || !strings.Contains(err.Error(), "which board") {
+		t.Errorf("a stanza that does not say which board it is: err = %v", err)
+	}
+	// finding a machine does not touch it, opening it does
+	tg, err = Find(load(t, "", `"bvf2":{"style":"uboot","serial":"/dev/nonesuch","board_host":"lab@h","power_unit":"p@%s.service"}`), "bvf2", log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := tg.Open(); err == nil || !strings.Contains(err.Error(), "nonesuch") {
+		t.Errorf("a board without a serial port: err = %v", err)
+	}
+}
+
+func TestTheBoardOfTheFile(t *testing.T) {
+	_, pts := openPTY(t)
+	log := slog.New(slog.DiscardHandler)
+	cfg := load(t, `"serial":"`+pts+`"`, ``)
+	tg, err := Find(cfg, config.Board, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tg.Name != "bvf" || tg.Style != "uboot" || tg.Userland || tg.Script || !tg.BootArgs || tg.Lock != filepath.Join(cfg.StateDir, "lock") {
+		t.Errorf("target %+v", tg)
+	}
+	runner, closeIt, err := tg.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := runner.(*board.Board); !ok {
+		t.Errorf("runner is a %T", runner)
+	}
+	closeIt()
+	// through an agent, the jobs are the agent's: it takes a root and a
+	// script but not a command line, and the board is not opened here
+	cfg = load(t, `"serial":"/dev/nonesuch","agent":"bvflab@aifoundry1"`, ``)
+	tg, err = Find(cfg, config.Board, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !tg.Userland || !tg.Script || tg.BootArgs || tg.Lock != filepath.Join(cfg.StateDir, "lock") {
+		t.Errorf("target through an agent %+v", tg)
+	}
+	runner, closeIt, err = tg.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeIt()
+	if _, ok := runner.(*agent.Client); !ok {
+		t.Errorf("runner is a %T", runner)
+	}
+}
+
+func TestLockKeyNamesAFileOfTheStateDirectory(t *testing.T) {
+	cfg := load(t, "", `"a":{"style":"qemu","arch":"riscv64","lock":"shared-vm"},"b":{"style":"qemu","arch":"riscv64"}`)
+	log := slog.New(slog.DiscardHandler)
+	a, err := Find(cfg, "a", log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(cfg.StateDir, "shared-vm"); a.Lock != want {
+		t.Errorf("lock %q, want %q", a.Lock, want)
+	}
+	if b, err := Find(cfg, "b", log); err != nil || b.Lock != "" {
+		t.Errorf("a machine that is not shared has a lock: %q, %v", b.Lock, err)
+	}
+	for _, bad := range []string{`"../x"`, `"A"`, `7`, `"a/b"`} {
+		cfg := load(t, "", `"a":{"style":"qemu","arch":"riscv64","lock":`+bad+`}`)
+		if _, err := Find(cfg, "a", log); err == nil || !strings.Contains(err.Error(), "lock") {
+			t.Errorf("lock %s: err = %v", bad, err)
+		}
+	}
+	// opening does not use up the stanza
+	if a2, err := Find(cfg, "a", log); err != nil || a2.Lock != a.Lock {
+		t.Errorf("opened again: %v, %v", a2, err)
+	}
+}
+
+func TestLockExcludesAndCreatesItsDirectory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state", "lock-x")
+	f, err := Lock(path, "board")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Lock(path, "board"); err == nil || !strings.Contains(err.Error(), "board is in use") {
+		t.Errorf("second lock: err = %v", err)
+	}
+	f.Close()
+	g, err := Lock(path, "board")
+	if err != nil {
+		t.Fatalf("after the lock was released: %v", err)
+	}
+	g.Close()
+}

@@ -17,6 +17,7 @@ import (
 	"bvflab/internal/github"
 	"bvflab/internal/kernelimg"
 	"bvflab/internal/state"
+	"bvflab/internal/target"
 )
 
 var limits = kernelimg.Limits{
@@ -55,19 +56,6 @@ func policy(cfg *config.Config) controller.Policy {
 		RetestCommand: cfg.RetestCommand, Trusted: cfg.Trusted}
 }
 
-// lock keeps the service and manual boots off the board at the same time.
-func lock(cfg *config.Config) (*os.File, error) {
-	f, err := os.OpenFile(filepath.Join(cfg.StateDir, "lock"), os.O_CREATE|os.O_RDWR, 0660)
-	if err != nil {
-		return nil, err
-	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		f.Close()
-		return nil, fmt.Errorf("board is in use (%s held): %w", f.Name(), err)
-	}
-	return f, nil
-}
-
 func serve(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	cfgPath := fs.String("config", "/etc/bvf-lab/config.json", "configuration `file`")
@@ -81,7 +69,7 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
-	l, err := lock(cfg)
+	l, err := target.Lock(target.BoardLock(cfg), "board")
 	if err != nil {
 		return err
 	}
@@ -92,9 +80,9 @@ func serve(args []string) error {
 	}
 	var b boardexec.Board
 	if cfg.Agent != "" {
-		b = agentClient(cfg, log)
+		b = target.Agent(cfg, log)
 	} else {
-		lb, closeBoard, err := openBoard(cfg)
+		lb, closeBoard, err := target.Board(cfg)
 		if err != nil {
 			return err
 		}

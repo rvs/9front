@@ -12,8 +12,7 @@ import (
 	"time"
 
 	"bvflab/internal/agent"
-	"bvflab/internal/config"
-	"bvflab/internal/sshcmd"
+	"bvflab/internal/target"
 )
 
 func journal() *slog.Logger {
@@ -39,19 +38,19 @@ func runAgent(args []string) error {
 	if err := os.MkdirAll(cfg.SpoolDir, 0750); err != nil {
 		return err
 	}
-	l, err := lock(cfg)
+	l, err := target.Lock(target.BoardLock(cfg), "board")
 	if err != nil {
 		return err
 	}
 	defer l.Close()
-	b, closeBoard, err := openBoard(cfg)
+	b, closeBoard, err := target.Board(cfg)
 	if err != nil {
 		return err
 	}
 	defer closeBoard()
 	log := journal()
 	a := &agent.Agent{
-		Spool: &agent.Spool{Dir: cfg.SpoolDir}, Board: b, Check: boardSSH(cfg).Check,
+		Spool: &agent.Spool{Dir: cfg.SpoolDir}, Board: b, Check: target.BoardSSH(cfg).Check,
 		Poll: 2 * time.Second, BrokenDelay: 15 * time.Minute, Keep: 7 * 24 * time.Hour,
 		Now: time.Now, Log: log,
 	}
@@ -83,14 +82,4 @@ func remote(args []string) error {
 		return err
 	}
 	return agent.Serve(&agent.Spool{Dir: cfg.SpoolDir}, os.Getenv("SSH_ORIGINAL_COMMAND"), os.Stdin, os.Stdout, time.Now())
-}
-
-func agentClient(cfg *config.Config, log *slog.Logger) *agent.Client {
-	ssh := &sshcmd.Client{Host: cfg.Agent, Key: cfg.AgentKey, KnownHosts: cfg.AgentKnownHosts,
-		Timeout: 2 * time.Minute, Retries: 5, RetryDelay: 15 * time.Second}
-	if cfg.AgentProxy != "" {
-		ssh.Options = []string{"ProxyCommand=" + cfg.AgentProxy}
-	}
-	return &agent.Client{Remote: ssh, Poll: 10 * time.Second, Timeout: cfg.AgentTimeout.D(),
-		HealthWait: 15 * time.Minute, Log: log}
 }
