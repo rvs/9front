@@ -191,3 +191,19 @@ func TestRunSaysWhenTheMachineStopped(t *testing.T) {
 		t.Errorf("verdict %v (%s)", r.Verdict, r.Reason)
 	}
 }
+
+func TestRunsMakesAMachineARunner(t *testing.T) {
+	pass, fail := markers("bootargs is", "panic: ")
+	f := &fake{timeout: 5 * time.Second, stopOK: true, onStart: func(p *pipe) { p.say("Plan 9\r\nbootargs is (tcp)\r\n") }}
+	var r Runner = Runs(f)
+	rep, err := r.Run(t.Context(), Job{Nonce: "n", Kernel: []byte("K"), Pass: pass, Fail: fail})
+	if err != nil || rep.Verdict != console.Pass {
+		t.Fatalf("report %+v, err %v", rep, err)
+	}
+	if ok, _ := r.Recover(t.Context()); !ok {
+		t.Errorf("recover: not ok")
+	}
+	if got := f.got(); got != "prepare start stop close" {
+		t.Errorf("calls: %s", got)
+	}
+}

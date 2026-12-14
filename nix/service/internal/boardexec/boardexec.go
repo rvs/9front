@@ -24,17 +24,15 @@ import (
 	"strings"
 
 	"bvflab/internal/board"
+	"bvflab/internal/boot"
 	"bvflab/internal/console"
 	"bvflab/internal/executor"
 	"bvflab/internal/kernelimg"
 )
 
-// A Board runs a job on the board: *board.Board, in the host the board
-// is wired to, or *agent.Client, which asks the agent that is.
-type Board interface {
-	Run(ctx context.Context, j board.Job) (board.Report, error)
-	Recover(ctx context.Context) (bool, string)
-}
+// A Board runs a job on the machine: a *board.Board, in the host the
+// board is wired to, or an *agent.Client, which asks the agent that is.
+type Board = boot.Runner
 
 // An Executor boots what the artifacts hold.
 type Executor struct {

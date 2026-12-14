@@ -85,6 +85,20 @@ type Machine interface {
 	Recover(ctx context.Context) (ok bool, why string)
 }
 
+// A Runner boots jobs and keeps its machine fit to: a Machine under Run,
+// or an agent that has one in another host.
+type Runner interface {
+	Run(ctx context.Context, job Job) (Report, error)
+	Recover(ctx context.Context) (ok bool, why string)
+}
+
+// Runs is the Runner of m.
+func Runs(m Machine) Runner { return runner{m} }
+
+type runner struct{ Machine }
+
+func (r runner) Run(ctx context.Context, job Job) (Report, error) { return Run(ctx, r.Machine, job) }
+
 // A Boot is a machine prepared for one job.
 type Boot struct {
 	// Console is read from before Start is called, since a machine
