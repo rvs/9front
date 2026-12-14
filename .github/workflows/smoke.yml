@@ -15,7 +15,7 @@ jobs:
           - {arch: amd64, kernel: 9pc64, packages: qemu-system-x86}
           - {arch: amd64, kernel: 9pc64cpuwait, packages: qemu-system-x86}
           - {arch: arm64, kernel: 9qemu, packages: qemu-system-arm}
-          - {arch: riscv64, kernel: 9rva23, packages: 'qemu-system-misc opensbi'}
+          - {arch: riscv64, kernel: 9rva23, packages: 'qemu-system-misc opensbi device-tree-compiler'}
           - {arch: riscv64, kernel: 9rva23cpuwait, packages: 'qemu-system-misc opensbi'}
     name: ${{ matrix.kernel }}
     steps:
@@ -23,10 +23,15 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: nix/service/go.mod
+          cache: false
+
       - name: Install QEMU
         run: |
           sudo apt-get update -q
-          sudo apt-get install -qy --no-install-recommends ${{ matrix.packages }} expect
+          sudo apt-get install -qy --no-install-recommends ${{ matrix.packages }}
 
       - name: Enable KVM
         if: matrix.arch == '386' || matrix.arch == 'amd64'
@@ -39,37 +44,37 @@ jobs:
             test -r /dev/kvm && test -w /dev/kvm
           fi
 
+      # The complete root that the build packed: the checkout's files with
+      # the build's binaries over them.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: 9front-${{ matrix.arch }}-${{ github.sha }}
-          path: ${{ runner.temp }}/binaries
+          name: root-${{ matrix.arch }}-${{ github.sha }}
+          path: ${{ runner.temp }}/roots
 
+      # -run names the kernel; a name that matches no test fails the job.
       - name: Boot and test
-        run: .github/ci/smoke.sh '${{ matrix.arch }}' '${{ matrix.kernel }}' "$RUNNER_TEMP/binaries/${{ matrix.arch }}.tar.gz"
-
-      - name: QEMU device tree tests
-        if: matrix.kernel == '9rva23'
+        working-directory: nix/service
         run: |
-          sudo apt-get install -qy --no-install-recommends device-tree-compiler
-          tar -xf "$RUNNER_TEMP/binaries/riscv64.tar.gz" riscv64/9rva23
-          .github/ci/qemutest.sh -o "$RUNNER_TEMP/qemutest" riscv64/9rva23
+          go test ./qtest -count=1 -strict -timeout 12m \
+            -roots "$RUNNER_TEMP/roots" -keep "$RUNNER_TEMP/qtest" \
+            -run '^TestSmoke$/^${{ matrix.arch }}$/^${{ matrix.kernel }}$'
 
-      - name: QEMU tests of 9rva20
+      # The QEMU machines of the kernel tests, built with the device trees
+      # they edit; they boot 9rva23, 9rva20 and the Maxion kernels.
+      - name: QEMU tests
         if: matrix.kernel == '9rva23'
+        working-directory: nix/service
         run: |
-          tar -xf "$RUNNER_TEMP/binaries/riscv64.tar.gz" riscv64/9rva20
-          .github/ci/qemutest.sh -o "$RUNNER_TEMP/qemutest" riscv64/9rva20 rva20/smoke
-
-      - name: QEMU tests of 9maxion
-        if: matrix.kernel == '9rva23'
-        run: |
-          tar -xf "$RUNNER_TEMP/binaries/riscv64.tar.gz" riscv64/9maxion
-          .github/ci/qemutest.sh -o "$RUNNER_TEMP/qemutest" riscv64/9maxion maxion/smoke maxion/mxp maxion/card maxion/smp maxion/fpswitch maxion/banks
+          mkdir "$RUNNER_TEMP/kernels"
+          tar -xf "$RUNNER_TEMP/roots/root-riscv64.tar.gz" -C "$RUNNER_TEMP/kernels" \
+            ./riscv64/9rva23 ./riscv64/9rva20 ./riscv64/9maxion ./riscv64/9maxioncpuwait
+          go test ./qtest -count=1 -strict -timeout 12m -skip '^TestSmoke$' \
+            -root "$RUNNER_TEMP/kernels" -keep "$RUNNER_TEMP/qtest"
 
       - name: Upload QEMU test logs
-        if: failure() && matrix.kernel == '9rva23'
+        if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: qemutest-${{ github.sha }}
-          path: ${{ runner.temp }}/qemutest
+          name: qtest-${{ matrix.kernel }}-${{ github.sha }}
+          path: ${{ runner.temp }}/qtest
           retention-days: 14

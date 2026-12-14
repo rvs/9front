@@ -1,7 +1,8 @@
 #!/bin/sh
 # root.sh ARCH, run from the top of the checkout after build.sh.
 # Packs ARCH's complete root as root-ARCH.tar.gz: the commit's files with
-# ARCH.tar.gz unpacked over them, the root that smoke.sh boots, in one file.
+# ARCH.tar.gz unpacked over them, the root that the smoke tests (nix/service,
+# qtest) boot, in one file.
 # The checkout itself is no root any more: build.sh has changed it.
 set -e
 

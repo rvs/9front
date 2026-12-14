@@ -58,14 +58,15 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # The board lab boots from this: the kernel and the root it mounts,
-      # in a single download.  The tarball is already compressed.
+      # The smoke tests and the board lab boot from this: the kernel and
+      # the root it mounts, in a single download.  The tarball is already
+      # compressed.  The architectures are those of smoke.yml.
       - name: Pack the root
-        if: matrix.arch == 'riscv64'
+        if: contains(fromJSON('["386", "amd64", "arm64", "riscv64"]'), matrix.arch)
         run: .github/ci/root.sh '${{ matrix.arch }}'
 
       - name: Upload the root
-        if: matrix.arch == 'riscv64'
+        if: contains(fromJSON('["386", "amd64", "arm64", "riscv64"]'), matrix.arch)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: root-${{ matrix.arch }}-${{ github.sha }}
