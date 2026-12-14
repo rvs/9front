@@ -108,6 +108,36 @@ The smoke tests and the kernel tests are Go tests (`service/qtest`), run by
   and again to send it; the agent writes the stream to the spool as it
   arrives and unpacks the kernel from there.
 
+- A GitHub error at the start of a job is retried without bound.  `Execute`
+  (`internal/controller/execute.go`, near line 28) returns on an error from
+  the run lookup or from creating the first check run before it counts a
+  try, so a permanent 4xx on one job is tried again at every poll interval,
+  and as that job is the head of the queue, the queue waits behind it.
+  Counting the try first, or telling a permanent GitHub error from a
+  transient one, is a few lines.
+- The agent writes into the pull request's tree without confinement.
+  `TarRoots.Prepare` (`internal/agent`) unpacks the root with GNU tar and
+  then writes `rc/bin`, the test script and `termrc.local` with plain `os`
+  calls, so a root whose `rc` or `rc/bin` is a symlink makes the agent write
+  wherever `bvflab` can.  The unit's sandbox (`ProtectSystem=strict`,
+  `StateDirectory`) bounds that to the lab's state.  The fix is to open those
+  paths under an `os.Root`, as `nixy 9p` does to serve the tree.
+- A root that does not unpack is a lab problem.  It is retried once and
+  followed by a recovery, a power cycle of the board, where it should be the
+  build's failure: no retry, no cycle, and one line on the check run.
+- Cancelling a job does not reach the staging.  `stage.SSH.Stage` and `Clear`
+  (`internal/stage`) run their ssh with `context.Background()`, so a job that
+  is cancelled while its files are being copied waits for the copy.
+- Small things, each a few lines: "No riscv64 build" is hard-coded in
+  `artifact.go`, in a controller that is meant to know no board; the
+  executor's doc comment and the traces of `LIFECYCLE.md` still name the old
+  artifact `9front-riscv64-<sha>`, which the CI replaced with
+  `root-riscv64-<sha>`; the comment of the `executor` package says that
+  `Recover` runs after every restart, and the code runs it only if a job was
+  running; the retry path updates the check run before it saves, the opposite
+  of `finish`; and `etsoc1` does not keep two runs apart (both write
+  `etsoc1.out/`) and leaves the cores out of reset after a boot that failed.
+
 ## Carried until `et` has them
 
 The CI builds `et`'s own kernels, and three of the 45 tests of `qtest` check
@@ -137,3 +167,44 @@ now:
 for amd64, where `9pc64` and `9pc64cpuwait` pass their smoke tests.  When
 `et` takes the fixes, a rebase drops the three commits.  When the base moves
 and one of those three tests fails, look here first.
+
+## Waiting on the owner
+
+Not code, or code that is waiting for a decision:
+
+- **Whether `et` takes the three fixes.**  They are the owner's branches
+  (`idlewake`, `rva23-setregisters`, `pr4-min`), and `rvs/9front`'s `nixy` has
+  them.  Until `et` has them, a pull request of this series against `et`
+  carries them, or its 9rva23 job fails.  One of the three, `rva23: wake the
+  hart a readied process waits for`, changes `port/proc.c`, which every
+  architecture builds, so the other maintainers of `et` may want to see it
+  first.  After `et` takes them, a rebase drops the three commits (see the
+  section above).
+- **A time limit for the build job in `kernel.yml`.**  It is
+  `timeout-minutes: 180` now, and the builds on GitHub take 5.5 to 10.5
+  minutes; `timeout-minutes: 45` would stop a hung build after four times the
+  longest one.  It is one line in a workflow, which the owner reviews, so it
+  was not changed.
+- **A window for a job with userland on the real BeagleV-Fire.**  What this
+  series changed on that path (the CI's packing of the root, the agent's
+  unpacking, `nixy 9p` instead of the old 9P server, the rename to `nixy`)
+  has run against fake boards and a fake root only.  A job by hand through
+  the agent, with the root of a CI run or the fake one, is the test left.
+
+## Planned
+
+Chosen by the owner, not started.  The sizes are estimates of production
+lines, from reading the code:
+
+- A derived job id, and the end of the "may still be running" ladder: the
+  latches, the quarantine, the owner lease, the tombstones and the
+  `Clone`/`Restore` of the state.  The board has a single owner, and a job
+  left staged that runs once more is fine, since U-Boot deletes `ci.scr`
+  before it runs it.  About 800 lines fewer.
+- A synchronous agent: one ssh session is one job, so `nixy remote` takes the
+  board's lock, runs the job and prints the verdict, with no spool and no
+  loop in the daemon.  The `tailcat` link is reliable enough for it.  Another
+  500 to 650 lines fewer beyond the item before, and it needs a real job on
+  the board, in a window the owner chooses.
+- A smaller GitHub client that keeps every feature the controller has: about
+  1,000 lines fewer.
