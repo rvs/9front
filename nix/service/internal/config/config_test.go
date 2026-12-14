@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -126,5 +127,99 @@ func TestLocalModeNeedsNoGitHub(t *testing.T) {
 	}
 	if c.Serial == "" || c.BoardHost == "" {
 		t.Errorf("%+v", c)
+	}
+}
+
+const withTargets = `{"repo":"a/b","app_id":"1","kernel":"k","serial":"/dev/ttyUSB0",
+	"targets":{
+		"vm":{"style":"qemu","arch":"riscv64"},
+		"bvf2":{"style":"uboot","serial":"/dev/ttyUSB1","board_host":"lab@10.45.0.61","power_unit":"bvf2-power@%s.service","boot_args":"console=0 x=1"}
+	}}`
+
+func TestTargets(t *testing.T) {
+	c, err := Parse([]byte(withTargets))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := c.Stanzas()
+	if len(st) != 2 || st["vm"].Style != "qemu" || st["bvf2"].Style != "uboot" {
+		t.Fatalf("stanzas %+v", st)
+	}
+	if _, ok := st["vm"].Params["style"]; ok {
+		t.Errorf("style is among the keys of the style: %v", st["vm"].Params)
+	}
+	var v struct {
+		Arch string `json:"arch"`
+	}
+	if err := Decode("vm", st["vm"].Params, &v); err != nil || v.Arch != "riscv64" {
+		t.Errorf("arch %q, err %v", v.Arch, err)
+	}
+	if err := Decode("vm", map[string]json.RawMessage{"archh": []byte(`"x"`)}, &v); err == nil || !strings.Contains(err.Error(), "archh") {
+		t.Errorf("a key that the style lacks: err = %v", err)
+	}
+	c, err = Parse([]byte(minimal))
+	if err != nil || len(c.Stanzas()) != 0 {
+		t.Errorf("no targets: %v, %v", c.Stanzas(), err)
+	}
+}
+
+func TestTargetsReject(t *testing.T) {
+	for _, tc := range []struct{ targets, want string }{
+		{`{"bvf":{"style":"qemu"}}`, "lab's board"},
+		{`{"Vm":{"style":"qemu"}}`, "lowercase"},
+		{`{"a b":{"style":"qemu"}}`, "lowercase"},
+		{`{"vm":{}}`, "style"},
+		{`{"vm":{"style":""}}`, "style"},
+		{`{"vm":{"style":7}}`, "style"},
+		{`{"vm":"qemu"}`, "object"},
+		{`{"vm":null}`, "object"},
+		{`[]`, "targets"},
+	} {
+		_, err := Parse([]byte(`{"repo":"a/b","app_id":"1","kernel":"k","targets":` + tc.targets + `}`))
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want mention of %q", tc.targets, err, tc.want)
+		}
+	}
+}
+
+func TestLab(t *testing.T) {
+	c, err := Parse([]byte(withTargets))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := c.Stanzas()["bvf2"]
+	b, err := Lab("bvf2", s.Params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.Serial != "/dev/ttyUSB1" || b.BoardHost != "lab@10.45.0.61" || b.PowerUnit != "bvf2-power@%s.service" || b.BootArgs != "console=0 x=1" {
+		t.Errorf("board %+v", b)
+	}
+	// What the stanza leaves out is the default, not the file's own.
+	if b.BoardDir != "bvf/" || b.Baud != 115200 {
+		t.Errorf("defaults: %q %d", b.BoardDir, b.Baud)
+	}
+}
+
+func TestLabRejects(t *testing.T) {
+	base := `"serial":"/dev/ttyUSB1","board_host":"lab@h","power_unit":"p@%s.service"`
+	for _, tc := range []struct{ params, want string }{
+		{`"serial":"/dev/ttyUSB1","board_host":"lab@h"`, "power_unit is required"},
+		{`"serial":"/dev/ttyUSB1","power_unit":"p@%s.service"`, "board_host is required"},
+		{`"board_host":"lab@h","power_unit":"p@%s.service"`, "serial is required"},
+		{base + `,"repo":"a/b"`, "repo is not a key of a board"},
+		{base + `,"agent":"x@y"`, "agent is not a key of a board"},
+		{base + `,"typo":1`, "typo is not a key of a board"},
+		{base + `,"boot_args":"a;b"`, "targets.b: boot_args"},
+		{base + `,"board_host":"-oProxyCommand=x"`, "targets.b: board_host"},
+	} {
+		var params map[string]json.RawMessage
+		if err := json.Unmarshal([]byte("{"+tc.params+"}"), &params); err != nil {
+			t.Fatal(err)
+		}
+		_, err := Lab("b", params)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want mention of %q", tc.params, err, tc.want)
+		}
 	}
 }

@@ -91,8 +91,15 @@ type Config struct {
 	UserlandTimeout  Duration `json:"userland_timeout"`
 	UserlandFail     []string `json:"userland_fail"` // besides the tests' own failure
 
+	// Targets are the machines that nixy boot can boot besides the
+	// lab's board, which is this file's own keys: each is an object
+	// whose style says how the machine boots and whose other keys are
+	// that style's.  See package target.
+	Targets map[string]json.RawMessage `json:"targets"`
+
 	pass, fail, userlandFail []*regexp.Regexp
 	ready                    *regexp.Regexp
+	stanzas                  map[string]Stanza
 }
 
 func defaults() Config {
@@ -177,21 +184,37 @@ func Parse(b []byte) (*Config, error) {
 func ParseLocal(b []byte) (*Config, error) { return parse(b) }
 
 func parse(b []byte) (*Config, error) {
-	c := defaults()
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(b, &raw); err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
+	return parseKeys(raw)
+}
+
+// Decode reads the keys of an object into v, which has no field for
+// any other.  Errors name the key, after what.
+func Decode(what string, keys map[string]json.RawMessage, v any) error {
 	// One key at a time, so that errors name the key.
-	for k, v := range raw {
-		one, _ := json.Marshal(map[string]json.RawMessage{k: v})
+	for k, val := range keys {
+		one, _ := json.Marshal(map[string]json.RawMessage{k: val})
 		dec := json.NewDecoder(bytes.NewReader(one))
 		dec.DisallowUnknownFields()
-		if err := dec.Decode(&c); err != nil {
-			return nil, fmt.Errorf("config: %s: %w", k, err)
+		if err := dec.Decode(v); err != nil {
+			return fmt.Errorf("%s: %s: %w", what, k, err)
 		}
 	}
+	return nil
+}
+
+func parseKeys(raw map[string]json.RawMessage) (*Config, error) {
+	c := defaults()
+	if err := Decode("config", raw, &c); err != nil {
+		return nil, err
+	}
 	var err error
+	if c.stanzas, err = stanzas(c.Targets); err != nil {
+		return nil, err
+	}
 	if c.pass, err = compile("pass", c.Pass); err != nil {
 		return nil, err
 	}
@@ -275,4 +298,75 @@ func (c *Config) Board() board.Config {
 		DTB:          c.DTB,
 		RecoverTries: c.RecoverTries,
 	}
+}
+
+// A Stanza is a target of the configuration: its style of boot, and the
+// keys that the style reads.
+type Stanza struct {
+	Style  string
+	Params map[string]json.RawMessage
+}
+
+// labKeys are the keys of a board: where it is, how it is powered and
+// reached, and what it is given.
+var labKeys = map[string]bool{
+	"serial": true, "baud": true, "board_host": true, "ssh_key": true, "known_hosts": true, "board_dir": true,
+	"dtb": true, "power_unit": true, "boot_args": true, "load_cmd": true, "kernel_addr": true, "fdt_addr": true,
+	"off_time": true, "job_timeout": true, "linger": true, "linux_timeout": true, "recover_tries": true,
+	"linux_ready": true, "pass": true, "fail": true,
+}
+
+// Board is the target of the file's own keys.
+const Board = "bvf"
+
+var reTarget = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+
+func stanzas(raw map[string]json.RawMessage) (map[string]Stanza, error) {
+	m := map[string]Stanza{}
+	for name, b := range raw {
+		what := "config: targets." + name
+		switch {
+		case !reTarget.MatchString(name):
+			return nil, fmt.Errorf("config: target name %q is not lowercase letters, digits, - and _", name)
+		case name == Board:
+			return nil, fmt.Errorf("%s: %s is the lab's board, the keys of this file", what, Board)
+		}
+		var params map[string]json.RawMessage
+		if err := json.Unmarshal(b, &params); err != nil || params == nil {
+			return nil, fmt.Errorf("%s: want an object with a style", what)
+		}
+		var style string
+		if err := json.Unmarshal(params["style"], &style); err != nil || style == "" {
+			return nil, fmt.Errorf("%s: style is required, a name such as qemu", what)
+		}
+		delete(params, "style")
+		m[name] = Stanza{Style: style, Params: params}
+	}
+	return m, nil
+}
+
+// Stanzas are the targets of the file, by name.
+func (c *Config) Stanzas() map[string]Stanza { return c.stanzas }
+
+// Lab returns the configuration of the board that the stanza of a U-Boot
+// target describes: the defaults with the stanza's keys over them.  The
+// stanza must say which board it is, since a board that two names share
+// would be used by both.
+func Lab(name string, params map[string]json.RawMessage) (*Config, error) {
+	what := "config: targets." + name
+	for _, k := range []string{"serial", "board_host", "power_unit"} {
+		if _, ok := params[k]; !ok {
+			return nil, fmt.Errorf("%s: %s is required: it says which board this is", what, k)
+		}
+	}
+	for k := range params {
+		if !labKeys[k] {
+			return nil, fmt.Errorf("%s: %s is not a key of a board", what, k)
+		}
+	}
+	c, err := parseKeys(params)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %s", what, strings.TrimPrefix(err.Error(), "config: "))
+	}
+	return c, nil
 }
