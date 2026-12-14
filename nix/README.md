@@ -97,6 +97,9 @@ is nothing to test, the lab says so in a reply.
   - `nixy boot kernel`: boots a local kernel and prints the console;
     on the controller it goes through the agent.  On aifoundry1 stop
     `bvf-lab-agent` first, since both use the board.
+  - `nixy boot -target NAME kernel` and `nixy boot -list`: the same on
+    another machine of the configuration, a QEMU, an ET-SoC-1 card or
+    another U-Boot board (see `BOOT.md`).
   - `nixy boot -recover`: power-cycles the board into Linux.
   - `nixy boot -userland root-riscv64.tar.gz kernel`: on the
     controller, a userland job by hand.
@@ -114,6 +117,8 @@ is nothing to test, the lab says so in a reply.
 - `setup/host/`: setup of aifoundry1 (`install.sh key`, as root).
 - `setup/board/`: one-time setup of the board (`install-board.sh`,
   `install-hook.sh`, with sudo on the board).
+- `BOOT.md`: the styles of boot (the board, QEMU, the ET-SoC-1 card),
+  the targets of the configuration, and how to add a board.
 - `TODO.md`: what was left alone on purpose, and known problems.
 
 The agent reaches the board's staging account with its own key and
@@ -167,6 +172,10 @@ need no hardware:
   boundary (`boundary_test.go` fails if a side imports the other);
 - `internal/integration`: the real GitHub client against a fake GitHub
   server, with the real `boardexec` over a fake board;
+- `internal/boot`, `internal/target`, `internal/board`, `internal/qemu`
+  and `internal/etsoc1`: the engine of a boot and each style of it, with
+  fakes for the machines (a pty for the console, a script for QEMU and
+  for `et-maxion`), and the targets that a configuration names;
 - `qtest`: the QEMU tests of the kernels and the smoke tests, which skip
   unless given `-root` or `-roots` (see "QEMU" below).
 
@@ -384,6 +393,9 @@ artifact holds a given kernel, and prints the check runs it receives:
   and the board's health.
 - Agent, `/var/lib/bvf-lab/userland/`: `roots/<job>` and the served
   `root` link.
+- Where `nixy boot` runs, `/var/lib/bvf-lab/lock`: held while a boot or the
+  service uses the board; `lock-NAME` for another target that is hardware,
+  and `NAME/`, the logs of the last boot of an ET-SoC-1 target.
 - On the board, `/boot/firmware/bvf/`: the staged kernel, the device tree
   and the one-shot `ci.scr`; `/boot/firmware/boot.scr.stock` is the
   original boot script.

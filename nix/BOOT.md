@@ -1,0 +1,211 @@
+# Styles of boot
+
+A kernel is booted on machines that have little in common: a board that
+U-Boot starts, an emulator, a PCIe card whose cores a host releases from
+reset.  What differs is how the kernel gets there and how the machine is
+started and stopped.  What is the same is reading its console, judging
+it, and the log, the times and the verdict of the report.  A *style of
+boot* is the first half, as code; a *target* is a style with the
+parameters of one machine; `nixy boot` boots any target by name:
+
+    nixy boot -list
+    nixy boot -target vm kernel
+    nixy boot -target et -bootargs 'console=0 user=glenda' kernel
+    nixy boot kernel                # the target bvf, the lab's board
+
+## The life of a boot
+
+A style is a `boot.Machine` (`internal/boot`).  `Prepare` takes the
+machine for one job and returns a `Boot`; `boot.Run` does the rest, the
+same for every style:
+
+    Prepare   claim the machine, open its console, put the images where
+              the machine will find them; the machine is not running
+    Start     run the kernel; the console is being read already, since a
+              machine prints as soon as it runs
+    watch     feed the console's lines to a judge until it decides, the
+              time runs out, or the machine closes its console
+    Stop      end the boot and bring the machine back to rest; say
+              whether it can boot again, and why not
+    Close     free what Prepare took: the console, a process, files
+
+Failing in `Prepare` leaves nothing behind.  `Close` runs whatever
+happened; `Stop` only when the boot was watched to its end.  A machine
+that is left in an unknown state is brought to rest by `Recover` (`nixy
+boot -recover`).
+
+What a `Boot` holds besides the three functions: the `Console` (anything
+with `ReadTimeout`: a serial port, a pty, a process's output), `Input`
+for a machine that can be typed at, the `Timeout` of the boot and how
+long the console is read after the verdict (`Linger`, for a panic's
+dump), and the `Judge`, which defaults to `console.NewDirect` with the
+job's markers.  A `Job` carries the kernel; a nonce, which a machine
+that can (the board's `ci.scr`) prints on the console, so that the
+output of another boot is not taken for this one; a raw log; and what
+replaces the machine's own for this job: `BootArgs`, `Pass` and `Fail`,
+`Timeout`.  A tarball of a root (`Userland`) and a script (`Script`)
+are for a machine that has a place to run them; the others ignore them.
+
+`boot.Run` judges the console by its markers: the job's, else the
+target's, else the style's (`boot.Markers`).  `boot.Drive` is for tests
+that type at the console and wait for what it prints (the checks of
+`etsoc1`): it prepares the machine, starts it while the test runs, and
+stops it when both are done.  `boot.Runner` is what boots jobs, a
+`Machine` under `Run` (`boot.Runs`) or an agent that has one in another
+host: the executor of GitHub's check runs takes a `Runner`.
+
+## The styles
+
+|               | `uboot`                                | `qemu`                                  | `etsoc1`                              |
+|---------------|----------------------------------------|-----------------------------------------|---------------------------------------|
+| machine       | a board, powered by a relay            | a QEMU process                          | the Maxion cores of a PCIe card       |
+| code          | `internal/board`                       | `internal/qemu` (`Target`)              | `internal/etsoc1` (`Target`)          |
+| Prepare       | clears and stages the kernel and `ci.scr` over ssh, powers off, waits for the board to settle | unpacks the root, writes the kernel, makes the command line | the card must be free; opens the console exclusively, logs the service processor, makes the device tree |
+| Start         | power on; U-Boot runs `ci.scr`         | runs QEMU                               | `et-maxion boot` over ssh             |
+| Stop          | power-cycles the board into Linux      | ends the process                        | `et-maxion stop` unless `keep`        |
+| console       | the board's serial port                | QEMU's stdout                           | the Maxion's UART                     |
+| judge         | classifier: HSS, U-Boot, kernel stages | direct: the kernel's first byte         | direct                                |
+| default pass  | `bootargs is`                          | `^% $`, the shell's prompt              | `bootargs is`                         |
+| a job's root  | only through an agent                  | unpacked and mounted over virtio-9p     | none: the kernel has a RAM disk       |
+| lock          | `state_dir/lock`, `lock-NAME`          | none                                    | `state_dir/lock-NAME`                 |
+
+The *judge* is where the styles differ most: a board prints the boot
+ROM's and U-Boot's text before the kernel's, so its classifier follows
+the stages and tells a lab fault (U-Boot did not load the kernel) from
+a kernel's; a machine that starts the kernel itself says that whatever
+it prints first is the kernel's, and a machine that prints nothing is
+the lab's fault (`console.NewDirect`).
+
+## Targets in the configuration
+
+The configuration's own keys describe the lab's board, the target
+`bvf`, which every configuration has.  The others are in `targets`, a
+name each, with a `style` and the keys of that style:
+
+    {
+      "targets": {
+        "vm": {"style": "qemu", "arch": "riscv64",
+               "root": "/srv/root-riscv64.tar.gz", "mem": "1G", "smp": 2},
+        "et": {"style": "etsoc1", "host": "root@esperanto-soc5",
+               "console": "/dev/ttyUSB3", "sp": "/dev/ttyUSB1",
+               "firmware": "/srv/fw_jump.bin", "harts": 4},
+        "bvf2": {"style": "uboot", "serial": "/dev/ttyUSB5",
+                 "board_host": "bvflab@10.45.0.61",
+                 "power_unit": "bvf2-power@%s.service"}
+      }
+    }
+
+The shape is checked when the file is read (lowercase names, a style),
+the keys when the target is found, strictly: a key that the style lacks
+is an error that names it.  Paths are the files' own, not relative to
+the configuration.
+
+`uboot`: the keys of a board (`serial`, `baud`, `board_host`, `ssh_key`,
+`known_hosts`, `board_dir`, `dtb`, `power_unit`, `boot_args`, `load_cmd`,
+`kernel_addr`, `fdt_addr`, `off_time`, `job_timeout`, `linger`,
+`linux_timeout`, `recover_tries`, `linux_ready`, `pass`, `fail`), with
+the defaults that the file's own keys have, not their values.  `serial`, `board_host` and `power_unit` are
+required, because they say which board it is; the rest of the file's
+keys (the GitHub App, the agent) are not a stanza's.  A stanza shares
+nothing with the file's board: it has its own staging account, ssh key,
+power unit and serial port.
+
+`qemu`: `arch` (required: `386`, `amd64`, `arm64` or `riscv64`), `binary`,
+`root` (a directory, used in place, or a `.tar.gz` of one, unpacked for
+each job; a job's `-userland` replaces it), `nvram`, `service`, `mem`,
+`smp`, `no_net`, `accel`, `dir` (where each job's files go), `boot_args`
+(the whole command line, replacing the one that `service` and the nvram
+make), `pass`, `fail`, `timeout` (3m), `linger` (1s).
+
+`etsoc1`: `host`, `console` and `firmware` (required: the card's host,
+the Maxion's UART, OpenSBI's `fw_jump.bin`), `ssh`, `sp`, `baud`,
+`type_delay` (30ms), `busy`, `guard`, `keep`, `dtb` (a device tree to
+boot with, instead of the one made from the layout), `all`, `harts`,
+`boot_args`, `out` (the logs and the device tree of the last boot;
+`state_dir/NAME`), `pass`, `fail`, `timeout` (2m), `linger`.
+
+Every style takes `lock`, the name of the file in `state_dir` that is
+held while the machine is used.  Boards and cards have one by default
+(`lock-NAME`); stanzas that are one machine, such as two layouts of one
+card, name the same file.  `lock` can name `lock`, the board of the
+file's, too.
+
+## What `nixy boot` does with a target
+
+    nixy boot [-target NAME] [-bootargs line] [-userland root.tar.gz]
+              [-raw file] kernel
+    nixy boot [-target NAME] -recover
+    nixy boot -list
+
+It finds the target (this touches no hardware), refuses a flag that the
+target cannot take, takes the lock, opens the machine, checks the
+kernel's format if the style knows it (the board's U-Boot wants a
+RISC-V image header), runs the job and prints the console, the verdict
+and whether the machine is healthy.
+
+| flag        | `bvf`, local | `bvf`, through an agent | `uboot` stanza | `qemu` | `etsoc1` |
+|-------------|--------------|-------------------------|----------------|--------|----------|
+| `-bootargs` | yes          | no (the agent's config) | yes            | yes    | yes, unless `dtb` is given |
+| `-userland` | no           | yes                     | no             | yes    | no       |
+| `-bench`    | no           | yes                     | no             | no     | no       |
+
+`-bench` runs a script in the booted system, which needs a hook that
+only the agent's userland job installs; the ET-SoC-1's benchmarks are
+`etsoc1 -bench`.
+
+## Adding a board
+
+1. If the board is booted the way the BeagleV-Fire is (U-Boot reads
+   `ci.scr` from a staging directory that the board's Linux writes, a
+   relay powers it), it is a stanza of `uboot`, with no code.  The
+   board's side is `setup/board`.
+2. Otherwise, a package with a type that implements `boot.Machine`, in
+   `internal/NAME`.  Decide, for the board:
+   - how the images get there (ssh and a staging directory, TFTP, a
+     JTAG loader, a card's host, a file for an emulator),
+   - how it is started and stopped (a relay, a reset line, a command,
+     a process),
+   - where its console is, and whether it can be typed at (`Input`),
+   - what the console prints before the kernel's, which is the judge:
+     `console.NewDirect` if nothing, else a `console.Judge` that knows
+     the stages,
+   - what it needs to be free (a lock, a check that nobody else uses
+     it), and how `Recover` brings it back from a failed boot.
+
+   `Prepare` puts the images in place and opens the console; `Start`
+   runs the kernel; `Stop` ends it.  Test it as `internal/qemu`'s and
+   `internal/etsoc1`'s tests do, with a fake ssh, a pty for the console
+   and a script for the machine: a style's tests need no hardware.
+3. `internal/target/NAME.go`: a `Style` with a name, a line of
+   documentation and `Parse`, which reads the stanza with
+   `config.Decode` (so that a typo names its key) and returns a `Target`
+   that says what a job may carry to the machine (`Userland`, `Script`,
+   `BootArgs`), how to check a kernel (`Check`), and how to open it.  Add
+   it to `Styles`, and a test of its stanza to `target_test.go`.
+   `Shared` is true for hardware that one boot at a time may use, which
+   locks it by default.
+
+Nothing else knows the style: `nixy boot -list` shows it, `-target`
+boots it, and a kernel that boots on it can be tested by hand from a
+laptop before it is connected to the lab.
+
+## Deploying and booting
+
+A style that stages images on the machine takes them again for every
+boot: the board's `Prepare` stages the kernel over ssh each time, the
+card's `Start` loads the firmware and the kernel each time.  Whether to
+keep the firmware, an image or a root on the machine between boots, so
+that a boot is only a start, was left open.  The place for it is the
+step between `Prepare` and `Start`: a style that wants it makes
+`Prepare` check, by the sha256 of what is there, that the machine has
+what the job needs and put it there if not, so that a boot of the same
+images costs nothing.  There is no `nixy deploy` and no interface for
+it, since the board's side would have to keep an image of its own (see
+`TODO.md`).
+
+## Not done
+
+`TODO.md` has what was left alone on purpose in this part: the agent
+serves only the board, the stanzas of `uboot` share nothing, `-list`
+does not check a stanza's keys, and the checks of `etsoc1`'s profile
+need that program.

@@ -50,6 +50,51 @@ but it would put the App's key on the host that runs a pull request's
 root.  Revisit if the key goes away, or when it is known who has access
 to the lab host and what else runs there.
 
+### Targets other than the board go as far as `nixy boot`
+
+`nixy boot -target` boots the QEMU, the ET-SoC-1 and further U-Boot boards
+(`BOOT.md`), and nothing else uses them: the controller and the agent
+serve the one board that the configuration's own keys describe.  What
+each would take:
+
+- **The service and the agent for a second machine.**  A check run for
+  the card or for a second board needs the agent to name the target a job
+  is for and to hold its lock, and the controller a check name and a
+  state for each: a change of the protocol between them
+  (`internal/agent`), which is the owner's to ask for.  `boot.Runs` makes
+  a `Runner` of a `Machine` already, so `boardexec` would take one.
+- **Userland and scripts beyond the board.**  `-userland` boots QEMU on the
+  root and judges by the prompt; the board's agent also serves the root
+  over 9P and runs a hook that prints `BVF-LAB-TESTS-PASS`.  A script
+  (`-bench`) therefore only runs on the board, and the ET-SoC-1 boots
+  from a RAM disk and takes no root.  The checks of `etsoc1`'s profile
+  need the program: `boot.Drive` can give any style that has an
+  `Input` to a test that types, but `nixy boot` only judges by markers.
+- **Stanzas of `uboot` share nothing.**  Each is a whole board: its own
+  staging account, ssh key, known hosts, power unit and serial port.  Two
+  boards on one host want two units of `bvf-power@.service` and two
+  accounts.  Nothing checks that two stanzas, or a stanza and the file's
+  board, are not one board: only the locks keep them apart, and the lock
+  of each is its own unless the stanza names one that it shares (the
+  serial port of a board is not opened exclusively).
+- **`-list` does not look inside the stanzas.**  The shape is checked
+  when the file is read and the keys when the target is found, so a typo
+  shows when the target is booted, not when it is listed.
+- **A boot that keeps images on the machine.**  Every boot stages the
+  firmware and kernel again.  Keeping them where the machine can find them
+  (by sha256, so that a boot of the same images is only a start) would go
+  between `Prepare` and `Start`, for the styles that have a place to keep
+  them; it was not built, since the board's side (`setup/board`) would
+  need a verb to keep and to find an image, and nothing has asked for it
+  yet.
+- **No workflow runs the tests of `nixy boot` in QEMU.**  `TestBootTarget`
+  and `TestBootTargetFromTheConfiguration` need `-roots`, as `TestSmoke`
+  does, and the step of the 9rva23 job that runs every other test has no
+  roots: there they are skipped, strict or not, so that the step does not
+  fail.  They run where somebody runs `go test ./qtest -roots DIR`.  In CI
+  they would be a step of the smoke job, which has the roots, with
+  `-run '^TestBootTarget'`: a change of `smoke.yml`, which is the owner's.
+
 ### The CI keeps a shell launcher and `build.sh`
 
 The smoke tests and the kernel tests are Go tests (`service/qtest`), run by
