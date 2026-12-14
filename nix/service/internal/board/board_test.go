@@ -200,40 +200,6 @@ func TestPassingJob(t *testing.T) {
 }
 
 // stallWriter is a raw log that blocks in each write.
-type stallWriter struct{ d time.Duration }
-
-func (w stallWriter) Write(b []byte) (int, error) {
-	time.Sleep(w.d)
-	return len(b), nil
-}
-
-// The watch ends with the verdict even if the board talks faster than
-// the watch reads: the reader must not wait for a reader who has left.
-func TestWatchEndsWhileTheConsoleIsFlooding(t *testing.T) {
-	f := &fakeLab{scenario: func(*fakeLab, string) []chunk {
-		c := []chunk{{0, "verdict\r\n"}}
-		for range 3000 {
-			c = append(c, chunk{0, "x"})
-		}
-		return c
-	}}
-	var cycled bool
-	finished := make(chan error, 1)
-	go func() {
-		_, err := newBoard(f, cfg()).boot(context.Background(), &cycled, stallWriter{50 * time.Millisecond},
-			time.Second, func(l console.Line) bool { return strings.Contains(l.Text, "verdict") }, nil)
-		finished <- err
-	}()
-	select {
-	case err := <-finished:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the watch hung at its end")
-	}
-}
-
 func TestStagedFiles(t *testing.T) {
 	var staged map[string][]byte
 	f := &fakeLab{}

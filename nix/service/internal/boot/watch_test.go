@@ -128,3 +128,41 @@ func TestWatchKeepsTheLatestLines(t *testing.T) {
 		t.Fatalf("Watch: %d lines, done %v, %v", len(w.Lines), w.Done, err)
 	}
 }
+
+// trickle is a console that hands out one byte at a time.
+type trickle struct{ *pipe }
+
+func (t trickle) ReadTimeout(b []byte, d time.Duration) (int, error) {
+	return t.pipe.ReadTimeout(b[:1], d)
+}
+
+// stallWriter is a raw log that is slow to write.
+type stallWriter struct{ d time.Duration }
+
+func (w stallWriter) Write(b []byte) (int, error) {
+	time.Sleep(w.d)
+	return len(b), nil
+}
+
+// The watch ends with the verdict even if the machine talks faster than
+// the watch reads: the reader must not wait for a reader who has left.
+func TestWatchEndsWhileTheConsoleIsFlooding(t *testing.T) {
+	p := &pipe{}
+	finished := make(chan error, 1)
+	go func() {
+		_, err := Watch(t.Context(), trickle{p}, func() error {
+			p.say("verdict\r\n" + strings.Repeat("x", 3000))
+			return nil
+		}, stallWriter{50 * time.Millisecond}, time.Second,
+			func(l console.Line) bool { return strings.Contains(l.Text, "verdict") }, nil)
+		finished <- err
+	}()
+	select {
+	case err := <-finished:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the watch hung at its end")
+	}
+}

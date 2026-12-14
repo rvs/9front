@@ -1,8 +1,3 @@
-// Package boot is the life of one boot, whatever the machine is: a board
-// that U-Boot starts, a card that a host loads, an emulator.  What differs
-// between machines is how the kernel gets there and how the machine is
-// started and stopped, which is the machine's style; what is the same is
-// reading the console, judging it, and the logs and times of the report.
 package boot
 
 import (

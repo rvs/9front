@@ -11,7 +11,6 @@ package board
 import (
 	"context"
 	"fmt"
-	"io"
 	"regexp"
 	"time"
 
@@ -59,31 +58,11 @@ type Board struct {
 	Stager  Stager
 }
 
-type Job struct {
-	Nonce  string    // identifies this job's boot on the console
-	Kernel []byte    // a RISC-V Image
-	RawLog io.Writer // receives every console byte of the job's boot; may be nil
-
-	// Unless empty, these replace the Config's for this job.
-	BootArgs   string
-	Pass, Fail []*regexp.Regexp
-	Timeout    time.Duration
-
-	// The gzipped tarball of a complete root, for a lab that serves
-	// it to the kernel; the Board ignores it.
-	Userland []byte
-	// Script, if not nil, is an rc script the booted system runs
-	// instead of the lab's tests; it needs a userland.
-	Script []byte
-}
-
-type Report struct {
-	console.Result
-	Lines    []console.Line
-	Duration time.Duration // power on to verdict
-	Healthy  bool          // the board came back up in Linux afterwards
-	Health   string        // why not
-}
+// A Job and a Report are the engine's.
+type (
+	Job    = boot.Job
+	Report = boot.Report
+)
 
 var (
 	reBootArgs = regexp.MustCompile(`^[A-Za-z0-9 =!.,:/_*@+%-]*$`)
@@ -123,7 +102,13 @@ fi
 // Run boots job.Kernel and returns to Linux.  An error means the lab
 // could not run the job at all.
 func (b *Board) Run(ctx context.Context, job Job) (Report, error) {
-	var r Report
+	return boot.Run(ctx, b, job)
+}
+
+// Prepare stages the job's kernel and script and leaves the plug off:
+// the board is a boot.Machine.  Start switches the plug on, and Stop
+// power-cycles the board back into Linux.
+func (b *Board) Prepare(ctx context.Context, job Job) (*boot.Boot, error) {
 	c := b.Config
 	if job.BootArgs != "" {
 		c.BootArgs = job.BootArgs
@@ -139,10 +124,10 @@ func (b *Board) Run(ctx context.Context, job Job) (Report, error) {
 	}
 	script, err := JobScript(c, job.Nonce)
 	if err != nil {
-		return r, err
+		return nil, err
 	}
 	if err := b.Stager.Clear(); err != nil {
-		return r, fmt.Errorf("clear staged files: %w", err)
+		return nil, fmt.Errorf("clear staged files: %w", err)
 	}
 	// Until the plug is off the board is in Linux and can be cleaned
 	// up; after that U-Boot consumes ci.scr.
@@ -157,31 +142,23 @@ func (b *Board) Run(ctx context.Context, job Job) (Report, error) {
 		"ci.scr": uimage.Script(script, "nixy "+job.Nonce, time.Now()),
 	})
 	if err != nil {
-		return r, fmt.Errorf("stage files: %w", err)
+		return nil, fmt.Errorf("stage files: %w", err)
 	}
-
-	cl := console.NewClassifier(console.Rules{Nonce: job.Nonce, Pass: c.Pass, Fail: c.Fail})
-	var decidedAt time.Duration
-	w, err := b.boot(ctx, &cycled, job.RawLog, c.JobTimeout, func(l console.Line) bool {
-		if cl.Result().Verdict == console.Pending && cl.Feed(l) {
-			decidedAt = l.At
-		}
-		return cl.Result().Verdict != console.Pending && l.At >= decidedAt+c.Linger
-	}, func(at time.Duration) bool {
-		return cl.Result().Verdict != console.Pending && at >= decidedAt+c.Linger
-	})
-	if err != nil {
-		return r, err
+	if err := b.Power.Off(ctx); err != nil {
+		return nil, err
 	}
-	r.Duration = w.Elapsed
-	if cl.Result().Verdict != console.Pending {
-		r.Duration = decidedAt
+	cycled = true
+	if err := b.settle(ctx); err != nil {
+		return nil, err
 	}
-	r.Result = cl.Finish()
-	r.Lines = w.Lines
-
-	r.Healthy, r.Health, err = b.bootLinux(ctx)
-	return r, err
+	return &boot.Boot{
+		Console: b.Console,
+		Start:   b.Power.On,
+		Stop:    b.bootLinux,
+		Timeout: c.JobTimeout,
+		Linger:  c.Linger,
+		Judge:   console.NewClassifier(console.Rules{Nonce: job.Nonce, Pass: c.Pass, Fail: c.Fail}),
+	}, nil
 }
 
 // Recover power-cycles the board into Linux.
@@ -199,10 +176,16 @@ func (b *Board) bootLinux(ctx context.Context) (bool, string, error) {
 	re := b.Config.LinuxReady
 	tries := max(1, b.Config.RecoverTries)
 	for range tries {
-		var cycled bool
-		w, err := b.boot(ctx, &cycled, nil, b.Config.LinuxTimeout, func(l console.Line) bool {
-			return re.MatchString(l.Text)
-		}, nil)
+		if err := b.Power.Off(ctx); err != nil {
+			return false, "", err
+		}
+		if err := b.settle(ctx); err != nil {
+			return false, "", err
+		}
+		// The board starts talking before the plug's controller
+		// returns: Watch reads while the plug is switched on.
+		w, err := boot.Watch(ctx, b.Console, func() error { return b.Power.On(ctx) }, nil, b.Config.LinuxTimeout,
+			func(l console.Line) bool { return re.MatchString(l.Text) }, nil)
 		if err != nil {
 			return false, "", err
 		}
@@ -213,24 +196,15 @@ func (b *Board) bootLinux(ctx context.Context) (bool, string, error) {
 	return false, fmt.Sprintf("no %q from Linux within %v in %d power cycles", re.String(), b.Config.LinuxTimeout, tries), nil
 }
 
-// boot power-cycles the board and feeds console lines to done until it
-// returns true or timeout passes; see boot.Watch.  *cycled is set once
-// the plug is off.
-func (b *Board) boot(ctx context.Context, cycled *bool, raw io.Writer, timeout time.Duration,
-	done func(console.Line) bool, tick func(time.Duration) bool) (boot.Watched, error) {
-	if err := b.Power.Off(ctx); err != nil {
-		return boot.Watched{}, err
-	}
-	*cycled = true
+// settle waits for the board to be off, and drops what the UART kept.
+func (b *Board) settle(ctx context.Context) error {
 	if err := sleep(ctx, b.Config.OffTime); err != nil {
-		return boot.Watched{}, err
+		return err
 	}
 	if err := b.Console.Discard(); err != nil {
-		return boot.Watched{}, fmt.Errorf("discard console input: %w", err)
+		return fmt.Errorf("discard console input: %w", err)
 	}
-	// The board starts talking before the plug's controller returns:
-	// Watch reads while the plug is switched on.
-	return boot.Watch(ctx, b.Console, func() error { return b.Power.On(ctx) }, raw, timeout, done, tick)
+	return nil
 }
 
 func sleep(ctx context.Context, d time.Duration) error {
