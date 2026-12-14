@@ -179,9 +179,9 @@ Maxion).  The CI's shell and Tcl scripts that did it are gone;
 `.github/ci/qemu` stays as the launcher that a developer runs and that
 `build.sh` boots the amd64 build guest with.  It boots the binaries at
 the top of a checkout, with its `.github/ci/cpu.nvram`: `-386`,
-`-amd64`, `-arm64` or `-riscv64`, `-smp`, `-cpuwait`, `-nonet`, `-vga`,
-`-kitty`, `-emu` and `-x`, and the environment `ROOT`, `KERNEL`, `MEM`,
-`SMP`, `SERIAL` and `SERVICE`.  `qemu.Boot` starts the same machine from
+`-amd64`, `-arm64` or `-riscv64`, `-smp n`, `-cpuwait`, `-nonet`, `-vga`,
+`-kitty` or `-kitty-uart`, `-emu` and `-x [n]`, and the environment
+`ROOT`, `KERNEL`, `MEM`, `SMP`, `SERIAL` and `SERVICE`.  `qemu.Boot` starts the same machine from
 Go, and `TestLauncher` in `internal/qemu` runs the launcher with a QEMU
 that writes its arguments out and fails if `Boot`'s differ, for every
 architecture, with and without KVM.

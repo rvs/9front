@@ -50,8 +50,33 @@ but it would put the App's key on the host that runs a pull request's
 root.  Revisit if the key goes away, or when it is known who has access
 to the lab host and what else runs there.
 
+### The CI keeps a shell launcher and `build.sh`
+
+The smoke tests and the kernel tests are Go tests (`service/qtest`), run by
+`smoke.yml`.  What stays in `.github/ci` is shell:
+
+- `qemu`, the launcher a developer runs, with VGA, kitty, the emulator and
+  `-x`.  `qemu.Boot` makes the command that the CI needs and `TestLauncher`
+  fails if the two differ, but only for what the CI uses; a Go launcher with
+  every option would be what phase 2 deleted.
+- `build.sh`, which boots the amd64 build guest with the launcher and waits
+  under `expect` for `BATCH-PASS`; `kernel.yml` installs `expect` for it.  It
+  could start `qemu.Boot` and wait as `TestSmoke` does.  It is a build, not
+  a test, and has no false green, so it was not done.
+- No workflow runs `go vet ./... && go test ./...` in `service`, so
+  `TestLauncher`, which holds `Boot` to the launcher, and the rest of the
+  module's tests run where somebody runs them.  The CI runs only
+  `go test ./qtest`.  A workflow for the module is small.
+
 ## Found, not fixed
 
+- `kernel.yml` uploads the complete root of 386, amd64, arm64 and riscv64
+  (`root-ARCH-<sha>`): 130, 128, 164 and 149 MB, 571 MB for each run, kept 14
+  days, for the smoke tests and the lab.  Each root holds the whole checkout
+  and the architecture's binaries, so a run stores the checkout four times.
+  If storage matters, `retention-days` is the knob: the smoke tests download
+  the roots in the same run, and the controller downloads a job's artifact
+  once and keeps it until the job is over.
 - A GitHub failure at report time loses the verdict.  `finish` in
   `internal/controller/runner.go` saves the job as done and then
   reports to GitHub; if that fails, the `unreported` event is logged and
