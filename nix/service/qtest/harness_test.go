@@ -3,6 +3,7 @@ package qtest
 import (
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,11 +18,12 @@ import (
 )
 
 var (
-	root   = flag.String("root", os.Getenv("QTEST_ROOT"), "directory with riscv64/<kernel>, the kernels to boot")
-	keep   = flag.String("keep", os.Getenv("QTEST_KEEP"), "directory for the console logs, device trees and ELFs")
-	binary = flag.String("qemu", "qemu-system-riscv64", "the qemu to run")
-	strict = flag.Bool("strict", os.Getenv("QTEST_STRICT") != "", "fail, not skip, a test whose tools or files are missing")
-	vms    = flag.Int("vms", envInt("QTEST_VMS"), "machines running at once; 0 is half the CPUs, at most 4")
+	root    = flag.String("root", os.Getenv("QTEST_ROOT"), "directory with riscv64/<kernel>, the kernels to boot")
+	roots   = flag.String("roots", os.Getenv("QTEST_ROOTS"), "directory with root-<arch>.tar.gz, the complete roots that the CI packs, for TestSmoke")
+	keep    = flag.String("keep", os.Getenv("QTEST_KEEP"), "directory for the console logs, device trees and ELFs")
+	qemudir = flag.String("qemudir", os.Getenv("QTEST_QEMUDIR"), "directory with the qemu-system-* to run; the PATH's if empty")
+	strict  = flag.Bool("strict", os.Getenv("QTEST_STRICT") != "", "fail, not skip, a test whose tools or files are missing")
+	vms     = flag.Int("vms", envInt("QTEST_VMS"), "machines running at once; 0 is half the CPUs, at most 4")
 )
 
 func envInt(name string) int {
@@ -62,8 +64,8 @@ const (
 // DTS is the device tree source a machine's DTS function edits.
 type DTS = qemu.DTS
 
-// C is the console of a test.  The embedded expect.C has the Tcl procs
-// of qemutest.exp: Want, WantNot, Send, RC, Run, Has and Lacks.
+// C is the console of a test.  The embedded expect.C has Want, WantNot,
+// Send, RC, Run, Has and Lacks.
 type C struct {
 	*expect.C
 	t *testing.T
@@ -86,34 +88,60 @@ func needfile(t *testing.T, name string) {
 	}
 }
 
+// qemubin is the qemu-system that runs the guests of the architecture:
+// the one in -qemudir, or else the PATH's.
+func qemubin(arch string) string {
+	name, err := qemu.Binary(arch)
+	if err != nil {
+		panic(err)
+	}
+	if *qemudir != "" {
+		return filepath.Join(*qemudir, name)
+	}
+	return name
+}
+
 var (
-	qemuOnce sync.Once
-	qemuErr  error
+	qemuMu   sync.Mutex
+	qemuErrs = map[string]error{}
 )
 
-// qemuUsable says whether -qemu is a QEMU that the tests can use: the
-// CPU properties and machine options they set came with 8.2.  Older
-// ones fail every test on an option they do not know.
-func qemuUsable() error {
-	qemuOnce.Do(func() {
-		if _, err := exec.LookPath(*binary); err != nil {
-			qemuErr = err
-			return
-		}
-		out, err := exec.Command(*binary, "--version").Output()
-		if err != nil {
-			qemuErr = fmt.Errorf("%s --version: %v", *binary, err)
-			return
-		}
-		major, minor, ok := qemuVersion(string(out))
-		if !ok {
-			first, _, _ := strings.Cut(string(out), "\n")
-			qemuErr = fmt.Errorf("%s: cannot tell its version from %q", *binary, first)
-		} else if major < 8 || major == 8 && minor < 2 {
-			qemuErr = fmt.Errorf("%s is QEMU %d.%d, the tests need 8.2 or later (-qemu names another)", *binary, major, minor)
-		}
-	})
-	return qemuErr
+// qemuUsable says whether the qemu of the architecture is one that the
+// tests can use.  The CPU properties and machine options of the RISC-V
+// tests came with 8.2, and older ones fail every test on an option they
+// do not know; the other architectures take any.
+func qemuUsable(arch string) error {
+	bin := qemubin(arch)
+	qemuMu.Lock()
+	defer qemuMu.Unlock()
+	err, ok := qemuErrs[bin]
+	if !ok {
+		err = checkQEMU(bin, arch == "riscv64")
+		qemuErrs[bin] = err
+	}
+	return err
+}
+
+func checkQEMU(bin string, recent bool) error {
+	if _, err := exec.LookPath(bin); err != nil {
+		return err
+	}
+	if !recent {
+		return nil
+	}
+	out, err := exec.Command(bin, "--version").Output()
+	if err != nil {
+		return fmt.Errorf("%s --version: %v", bin, err)
+	}
+	major, minor, ok := qemuVersion(string(out))
+	if !ok {
+		first, _, _ := strings.Cut(string(out), "\n")
+		return fmt.Errorf("%s: cannot tell its version from %q", bin, first)
+	}
+	if major < 8 || major == 8 && minor < 2 {
+		return fmt.Errorf("%s is QEMU %d.%d, the tests need 8.2 or later (-qemudir names another)", bin, major, minor)
+	}
+	return nil
 }
 
 // qemuVersion reads the first line of qemu's --version.
@@ -148,51 +176,58 @@ func start(t *testing.T, kernel string, m qemu.Machine) *C {
 	if *root == "" {
 		need(t, "no kernels: give -root or set QTEST_ROOT")
 	}
-	usable(t, m)
+	usable(t, "riscv64", m.DTS != nil)
 	// The stat also tells go test's cache when the kernel is new.
 	m.Kernel = filepath.Join(*root, "riscv64", kernel)
 	if _, err := os.Stat(m.Kernel); err != nil {
 		t.Fatal(err)
 	}
-	vm := launch(t, m)
+	m.Binary = qemubin("riscv64")
+	vm := run(t, func(name, dir string, log io.Writer) (*qemu.VM, error) {
+		m.Name, m.Dir, m.Log = name, dir, log
+		return m.Start(t.Context())
+	})
 	return &C{expect.NewC(t, vm.Session), t}
 }
 
 // usable skips the test, or fails it under -strict, unless the tools
-// that the machine m needs are there.
-func usable(t *testing.T, m qemu.Machine) {
+// that it needs are there: the qemu of the architecture, and dtc if the
+// test edits a device tree.
+func usable(t *testing.T, arch string, dtc bool) {
 	t.Helper()
-	if err := qemuUsable(); err != nil {
+	if err := qemuUsable(arch); err != nil {
 		need(t, "%v", err)
 	}
-	if m.DTS != nil {
+	if dtc {
 		if _, err := exec.LookPath("dtc"); err != nil {
 			need(t, "%v", err)
 		}
 	}
 }
 
-// launch starts m, which names its kernel.  The machine is killed when
-// the test ends; if the test failed, the end of its console is logged.
-func launch(t *testing.T, m qemu.Machine) *qemu.VM {
+// run starts a machine with start, which is given the name of the test
+// for the files it makes, the directory for them and where to log the
+// console.  The machine is killed when the test ends; if the test
+// failed, the end of its console is logged.
+func run(t *testing.T, start func(name, dir string, log io.Writer) (*qemu.VM, error)) *qemu.VM {
 	t.Helper()
-	m.Binary = *binary
-	m.Name = strings.ReplaceAll(t.Name(), "/", "-")
-	m.Dir = t.TempDir()
+	name := strings.ReplaceAll(t.Name(), "/", "-")
+	dir := t.TempDir()
+	var log io.Writer
 	if *keep != "" {
-		m.Dir = *keep
-		if err := os.MkdirAll(m.Dir, 0755); err != nil {
+		dir = *keep
+		if err := os.MkdirAll(dir, 0755); err != nil {
 			t.Fatal(err)
 		}
-		f, err := os.Create(filepath.Join(m.Dir, m.Name+".log"))
+		f, err := os.Create(filepath.Join(dir, name+".log"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { f.Close() })
-		m.Log = f
+		log = f
 	}
 	slot(t)
-	vm, err := m.Start(t.Context())
+	vm, err := start(name, dir, log)
 	if err != nil {
 		t.Fatal(err)
 	}

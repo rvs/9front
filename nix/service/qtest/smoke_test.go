@@ -1,12 +1,13 @@
 package qtest
 
 import (
-	"flag"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,33 +15,59 @@ import (
 	"bvflab/internal/qemu"
 )
 
-var rootfs = flag.String("rootfs", os.Getenv("QTEST_ROOTFS"), "the complete root that the CI packs, root-riscv64.tar.gz, for TestSmoke")
-
 // batchFail is how glenda's smoke script says it failed.
 var batchFail = regexp.MustCompile(`BATCH-FAIL[^\r\n]*[\r\n]`)
 
-// TestSmoke is the CI's smoke job, .github/ci/smoke.sh, for riscv64:
-// each kernel boots on its own copy of the complete root, and cpurc
-// runs glenda's smoke script, which compiles and runs the smoke test
-// once the network is up.
+// smokes are the kernels that the CI boots on the complete root of
+// their architecture: the plain one and the one that waits for its CPUs
+// are different kernels.
+var smokes = []struct {
+	arch    string
+	kernels []string
+}{
+	{"386", []string{"9pc"}},
+	{"amd64", []string{"9pc64", "9pc64cpuwait"}},
+	{"arm64", []string{"9qemu"}},
+	{"riscv64", []string{rva23, rva23cpuwait}},
+}
+
+// TestSmoke boots each kernel on its own copy of the complete root, and
+// cpurc runs glenda's smoke script, which compiles and runs the smoke
+// test once the network is up.  It passes at BATCH-PASS.
 func TestSmoke(t *testing.T) {
 	t.Parallel()
-	for _, kernel := range []string{rva23, rva23cpuwait} {
-		t.Run(kernel, func(t *testing.T) {
+	var ran atomic.Int32
+	// A -run that names a kernel that is not here would pass with
+	// nothing booted.
+	t.Cleanup(func() {
+		if ran.Load() == 0 {
+			t.Error("-run selects none of the smoke tests")
+		}
+	})
+	for _, s := range smokes {
+		t.Run(s.arch, func(t *testing.T) {
 			t.Parallel()
-			smoke(t, kernel)
+			for _, kernel := range s.kernels {
+				t.Run(kernel, func(t *testing.T) {
+					t.Parallel()
+					ran.Add(1)
+					smoke(t, s.arch, kernel)
+				})
+			}
 		})
 	}
 }
 
-func smoke(t *testing.T, kernel string) {
-	if *rootfs == "" {
-		need(t, "no complete root: give -rootfs or set QTEST_ROOTFS")
+func smoke(t *testing.T, arch, kernel string) {
+	if *roots == "" {
+		need(t, "no complete roots: give -roots or set QTEST_ROOTS")
 	}
-	usable(t, qemu.Machine{})
+	tarball := filepath.Join(*roots, "root-"+arch+".tar.gz")
+	needfile(t, tarball)
+	usable(t, arch, false)
 	dir := t.TempDir()
-	if out, err := exec.Command("tar", "-xf", *rootfs, "-C", dir).CombinedOutput(); err != nil {
-		t.Fatalf("tar -xf %s: %v: %s", *rootfs, err, strings.TrimSpace(string(out)))
+	if out, err := exec.Command("tar", "-xf", tarball, "-C", dir).CombinedOutput(); err != nil {
+		t.Fatalf("tar -xf %s: %v: %s", tarball, err, strings.TrimSpace(string(out)))
 	}
 	if err := os.MkdirAll(filepath.Join(dir, "cfg/9"), 0755); err != nil {
 		t.Fatal(err)
@@ -49,21 +76,22 @@ func smoke(t *testing.T, kernel string) {
 	if err := os.WriteFile(filepath.Join(dir, "cfg/9/cpustart"), []byte(start), 0644); err != nil {
 		t.Fatal(err)
 	}
-	vm := launch(t, qemu.Machine{
-		Kernel: filepath.Join(dir, "riscv64", kernel),
-		Mem:    "512M",
-		Append: "console=0 user=glenda service=cpu nobootprompt=virtio9p nvram=/dev/sdF0/data",
-		Args: []string{
-			"-no-reboot",
-			"-drive", "file=" + filepath.Join(dir, ".github/ci/cpu.nvram") + ",if=none,id=nvram,format=raw,readonly=on",
-			"-device", "virtio-blk-pci,drive=nvram,disable-legacy=on",
-			"-fsdev", "local,id=root,path=" + dir + ",security_model=none",
-			"-device", "virtio-9p-pci,fsdev=root,mount_tag=root,disable-legacy=on",
-			"-device", "virtio-net-pci,netdev=net0,mac=52:54:00:12:34:56,disable-legacy=on,romfile=",
-			"-netdev", "user,id=net0",
-		},
+	b := qemu.Boot{
+		Arch:    arch,
+		Kernel:  filepath.Join(dir, arch, kernel),
+		Root:    dir,
+		Nvram:   filepath.Join(dir, ".github/ci/cpu.nvram"),
+		Service: "cpu",
+		Binary:  qemubin(arch),
+	}
+	if _, err := os.Stat(b.Kernel); err != nil {
+		t.Fatal(err)
+	}
+	vm := run(t, func(name, dir string, log io.Writer) (*qemu.VM, error) {
+		b.Name, b.Dir, b.Log = name, dir, log
+		return b.Start(t.Context())
 	})
-	vm.Timeout = 15 * time.Minute
+	vm.Timeout = 10 * time.Minute
 	vm.Fail = append(vm.Fail, batchFail)
 	expect.NewC(t, vm.Session).Want("BATCH-PASS")
 }
