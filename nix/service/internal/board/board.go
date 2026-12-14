@@ -10,14 +10,12 @@ package board
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
-	"os"
 	"regexp"
-	"sync"
 	"time"
 
+	"bvflab/internal/boot"
 	"bvflab/internal/console"
 	"bvflab/internal/uimage"
 )
@@ -86,8 +84,6 @@ type Report struct {
 	Healthy  bool          // the board came back up in Linux afterwards
 	Health   string        // why not
 }
-
-const maxLines = 20000
 
 var (
 	reBootArgs = regexp.MustCompile(`^[A-Za-z0-9 =!.,:/_*@+%-]*$`)
@@ -177,12 +173,12 @@ func (b *Board) Run(ctx context.Context, job Job) (Report, error) {
 	if err != nil {
 		return r, err
 	}
-	r.Duration = w.elapsed
+	r.Duration = w.Elapsed
 	if cl.Result().Verdict != console.Pending {
 		r.Duration = decidedAt
 	}
 	r.Result = cl.Finish()
-	r.Lines = w.lines
+	r.Lines = w.Lines
 
 	r.Healthy, r.Health, err = b.bootLinux(ctx)
 	return r, err
@@ -210,130 +206,31 @@ func (b *Board) bootLinux(ctx context.Context) (bool, string, error) {
 		if err != nil {
 			return false, "", err
 		}
-		if w.done {
+		if w.Done {
 			return true, "", nil
 		}
 	}
 	return false, fmt.Sprintf("no %q from Linux within %v in %d power cycles", re.String(), b.Config.LinuxTimeout, tries), nil
 }
 
-type watched struct {
-	lines   []console.Line
-	done    bool
-	elapsed time.Duration
-}
-
-type rx struct {
-	at   time.Duration
-	data []byte
-	err  error
-}
-
 // boot power-cycles the board and feeds console lines to done until it
-// returns true or timeout passes.  tick, if not nil, is also polled
-// between lines so that a lingering verdict can end the watch.
-// *cycled is set once the plug is off.
+// returns true or timeout passes; see boot.Watch.  *cycled is set once
+// the plug is off.
 func (b *Board) boot(ctx context.Context, cycled *bool, raw io.Writer, timeout time.Duration,
-	done func(console.Line) bool, tick func(time.Duration) bool) (watched, error) {
-	var w watched
+	done func(console.Line) bool, tick func(time.Duration) bool) (boot.Watched, error) {
 	if err := b.Power.Off(ctx); err != nil {
-		return w, err
+		return boot.Watched{}, err
 	}
 	*cycled = true
 	if err := sleep(ctx, b.Config.OffTime); err != nil {
-		return w, err
+		return boot.Watched{}, err
 	}
 	if err := b.Console.Discard(); err != nil {
-		return w, fmt.Errorf("discard console input: %w", err)
+		return boot.Watched{}, fmt.Errorf("discard console input: %w", err)
 	}
-
-	// Read concurrently with switching the plug on: the board starts
-	// talking before the plug's controller returns.
-	t0 := time.Now()
-	ch := make(chan rx, 1024)
-	stop := make(chan struct{})
-	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		// a full ch must not keep the reader from seeing stop
-		send := func(r rx) bool {
-			select {
-			case ch <- r:
-				return true
-			case <-stop:
-				return false
-			}
-		}
-		buf := make([]byte, 4096)
-		for {
-			select {
-			case <-stop:
-				return
-			default:
-			}
-			n, err := b.Console.ReadTimeout(buf, 50*time.Millisecond)
-			if n > 0 && !send(rx{at: time.Since(t0), data: append([]byte(nil), buf[:n]...)}) {
-				return
-			}
-			if err != nil && !errors.Is(err, os.ErrDeadlineExceeded) {
-				send(rx{at: time.Since(t0), err: err})
-				return
-			}
-		}
-	}()
-	defer func() {
-		close(stop)
-		wg.Wait()
-	}()
-	if err := b.Power.On(ctx); err != nil {
-		return w, err
-	}
-
-	period := min(50*time.Millisecond, max(time.Millisecond, timeout/20))
-	idle := 4 * period
-	ticker := time.NewTicker(period)
-	defer ticker.Stop()
-	var sp console.Splitter
-	last := time.Duration(0)
-	emit := func(l console.Line) {
-		if len(w.lines) >= maxLines {
-			w.lines = append(w.lines[:0], w.lines[maxLines/2:]...)
-		}
-		w.lines = append(w.lines, l)
-		if !w.done && done(l) {
-			w.done = true
-		}
-	}
-	for !w.done {
-		select {
-		case <-ctx.Done():
-			return w, ctx.Err()
-		case c := <-ch:
-			if c.err != nil {
-				return w, fmt.Errorf("console: %w", c.err)
-			}
-			if raw != nil {
-				raw.Write(c.data)
-			}
-			sp.Write(c.data, c.at, emit)
-			last = c.at
-		case <-ticker.C:
-			now := time.Since(t0)
-			if now-last >= idle {
-				sp.Flush(now, emit)
-			}
-			if !w.done && tick != nil && tick(now) {
-				w.done = true
-			}
-			if !w.done && now >= timeout {
-				w.elapsed = now
-				return w, nil
-			}
-		}
-	}
-	w.elapsed = time.Since(t0)
-	return w, nil
+	// The board starts talking before the plug's controller returns:
+	// Watch reads while the plug is switched on.
+	return boot.Watch(ctx, b.Console, func() error { return b.Power.On(ctx) }, raw, timeout, done, tick)
 }
 
 func sleep(ctx context.Context, d time.Duration) error {
