@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # ROOT, KERNEL, MEM (e.g. 512M), SMP, SERIAL and SERVICE override the defaults.
+# The smoke tests of nix/service start their machines with qemu.Boot; its
+# TestLauncher fails if the command it makes differs from this one's.
 set -e
 cd "$(dirname "$0")/../.."
 

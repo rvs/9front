@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"bvflab/internal/kcheck"
 	"bvflab/internal/qemu"
-	"bvflab/internal/qemutest"
 )
 
 // maxionargs is the kernel command line of 9maxion on the first hart.
@@ -60,7 +60,7 @@ func TestMaxionCard(t *testing.T) {
 	c.Want("M memory: ")
 	c.Want("rtc: no host time sample")
 	c.RC()
-	c.Has(qemutest.DTBMagic, "d0 0d fe ed")
+	c.Has(kcheck.DTBMagic, "d0 0d fe ed")
 	c.Has(`cat '#r/rtcctl'`, "cold reset")
 }
 
@@ -85,7 +85,7 @@ func TestMaxionCPUWait(t *testing.T) {
 func TestMaxionFPSwitch(t *testing.T) {
 	c := boot(t, maxion, qemu.Machine{CPU: noext, SMP: 4, Append: "console=0 user=glenda *soc=maxion *uartpoll=1"})
 	c.RC()
-	qemutest.FPSwitch(c.C)
+	kcheck.FPSwitch(c.C)
 }
 
 // 9maxion with the host's packet mailbox bootstrap and time sample in
@@ -116,7 +116,7 @@ func TestMaxionMXP(t *testing.T) {
 	}
 	c.Send("!rc\r")
 	c.Want("% ")
-	c.Has(qemutest.DTBMagic, "d0 0d fe ed")
+	c.Has(kcheck.DTBMagic, "d0 0d fe ed")
 	c.Run(`bind -a '#I' /net`)
 	c.Lacks(`ip/ipconfig -m 1500 netdev '#E/mxp' 192.0.2.2 255.255.255.255 192.0.2.1 >[2=1]`, "bind netdev")
 	c.Has(`cat '#E/mxpctl'`, "stopped attach")
@@ -140,5 +140,5 @@ func TestMaxionSMP(t *testing.T) {
 	c.Want("maxion: Sv48 active")
 	c.Want("cpu3: hart 3 online")
 	c.RC()
-	qemutest.Busy(c.C, 4)
+	kcheck.Busy(c.C, 4)
 }

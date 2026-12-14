@@ -3,8 +3,8 @@ package qtest
 import (
 	"testing"
 
+	"bvflab/internal/kcheck"
 	"bvflab/internal/qemu"
-	"bvflab/internal/qemutest"
 )
 
 // /dev/cputype names the port and says how idle harts wait.
@@ -29,7 +29,7 @@ func TestSMP(t *testing.T) {
 func TestForkWake(t *testing.T) {
 	c := bootalone(t, rva23, qemu.Machine{SMP: 4})
 	c.RC()
-	qemutest.ForkWake(c.C, 4)
+	kcheck.ForkWake(c.C, 4)
 }
 
 // opensbi is the firmware of TestHandoff.
@@ -62,12 +62,12 @@ func TestHandoff(t *testing.T) {
 func TestRegs(t *testing.T) {
 	c := boot(t, rva23, qemu.Machine{})
 	c.RC()
-	qemutest.Regs(c.C)
+	kcheck.Regs(c.C)
 }
 
 // A 400-byte line typed at the console arrives whole.
 func TestLongline(t *testing.T) {
 	c := boot(t, rva23, qemu.Machine{})
 	c.RC()
-	c.Has(qemutest.Longline, "len 400")
+	c.Has(kcheck.Longline, "len 400")
 }

@@ -7,7 +7,7 @@ import (
 
 	"bvflab/internal/bench"
 	"bvflab/internal/expect"
-	"bvflab/internal/qemutest"
+	"bvflab/internal/kcheck"
 )
 
 // A Check is one test on the booted card.  The checks share one boot,
@@ -55,7 +55,7 @@ func ChecksFor(l Layout, profile string) ([]Check, error) {
 
 // ETChecks are the tests of 9maxion for a boot with layout l, boot
 // first, which also needs the Maxion's kernel, address and clock; the
-// others are the ones of maxion/*.t in qemutest that the card can run.
+// others are the ones of qtest's Maxion tests that the card can run.
 func ETChecks(l Layout) []Check {
 	n := l.harts()
 	r := []Check{
@@ -99,7 +99,7 @@ func ETChecks(l Layout) []Check {
 			Name: "dtb",
 			Doc:  "the kernel kept the device tree OpenSBI passed it",
 			Script: func(c *expect.C) {
-				c.Has(qemutest.DTBMagic, "d0 0d fe ed")
+				c.Has(kcheck.DTBMagic, "d0 0d fe ed")
 			},
 		},
 		{
@@ -120,14 +120,14 @@ func ETChecks(l Layout) []Check {
 			Name: "regs",
 			Doc:  "the kernel keeps a process's sstatus when /proc/n/regs is written",
 			Script: func(c *expect.C) {
-				qemutest.Regs(c)
+				kcheck.Regs(c)
 			},
 		},
 		{
 			Name: "longline",
 			Doc:  "a 400-byte line typed at the console arrives whole",
 			Script: func(c *expect.C) {
-				c.Has(qemutest.Longline, "len 400")
+				c.Has(kcheck.Longline, "len 400")
 			},
 		},
 	}
@@ -136,13 +136,13 @@ func ETChecks(l Layout) []Check {
 			Name: "smp",
 			Doc:  "user processes run on all the harts, not only on cpu0",
 			Script: func(c *expect.C) {
-				qemutest.Busy(c, n)
+				kcheck.Busy(c, n)
 			},
 		}, Check{
 			Name: "forkwake",
 			Doc:  "a process readied for an idle hart wakes it: forks on every hart at once are not much slower than on one",
 			Script: func(c *expect.C) {
-				qemutest.ForkWake(c, n)
+				kcheck.ForkWake(c, n)
 			},
 		})
 	}
@@ -150,7 +150,7 @@ func ETChecks(l Layout) []Check {
 		Name: "fpswitch",
 		Doc:  "processes switched between, and moved between harts, keep their own floating point registers",
 		Script: func(c *expect.C) {
-			qemutest.FPSwitch(c)
+			kcheck.FPSwitch(c)
 		},
 	})
 	return r

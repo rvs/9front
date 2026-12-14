@@ -2,15 +2,24 @@
 
 bvf-lab is original work except for the third-party code listed here.
 
-## service/internal/qemutest: from 9front's CI
+## service/qtest, service/internal/qemu, service/internal/kcheck: from 9front's CI
 
-- The package runs 9front's own `.github/ci/qemutest.sh` and
-  `.github/ci/qemutest/*.t`, and the `nixy qemu` command its
-  `.github/ci/qemu`: it has no copy of them.  Its console helpers
-  (`helpers.go`), which the ET-SoC-1 checks reuse, are Go translations
-  of commands in those fragments.
-- The fragments `forkwake`, `regs` and `maxion/cpuwait`, which the
-  `et` checkout lacked, come from the lab's former Go tests.  Those
+- The tests in `service/qtest` are Go translations of 9front's own
+  `.github/ci/qemutest/*.t` fragments, with the machine settings, device
+  tree edits and console scripts of each; `Machine` in
+  `service/internal/qemu` is the machine of `.github/ci/qemutest.sh`
+  (its device tree handling and the ELF wrapper that its Python made),
+  `service/internal/expect` the console procs of
+  `.github/ci/qemutest.exp`, and `TestSmoke` the job of
+  `.github/ci/smoke.sh`.  The console helpers in
+  `service/internal/kcheck`, which the ET-SoC-1 checks reuse, are
+  translations of commands in those fragments.  Those files were in
+  branch `et` of aifoundry-org/9front (at `761e2b61f`) until they were
+  replaced by the Go tests, and are in its history.  `Boot` in
+  `service/internal/qemu` makes the command of 9front's
+  `.github/ci/qemu`, which is still there.
+- The tests `forkwake`, `regs` and `maxion/cpuwait` have no fragment in
+  `et` at `761e2b61f`: they come from the lab's former Go tests.  Those
   were translations of 9front's `.github/ci/qemutest/*.t` (branch `et`
   of aifoundry-org/9front at `ee99d634`; `longline` and `maxion/*` from
   the Maxion port's branch on top of it, at `dd101de17`): the same
@@ -26,6 +35,6 @@ bvf-lab is original work except for the third-party code listed here.
   et-platform/device-bootloaders (`src/Maxion/opensbi`), under the
   Apache License 2.0 (SPDX header kept in the file).  bvf-lab fills in
   the memory nodes and the boot arguments.
-- The checks reuse the console helpers of `service/internal/qemutest`,
+- The checks reuse the console helpers of `service/internal/kcheck`,
   translations of commands in 9front's `.github/ci/qemutest/maxion/*.t`
   and `longline.t` (above).

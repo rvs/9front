@@ -1,4 +1,8 @@
-package qemutest
+// Package kcheck has the checks of the kernel's behaviour that the
+// console tests share: the commands to type at the shell of a booted
+// kernel and what they must print.  qtest runs them on QEMU's machines
+// and etsoc1 on the ET-SoC-1 card.
+package kcheck
 
 import (
 	"fmt"
@@ -6,9 +10,6 @@ import (
 
 	"bvflab/internal/expect"
 )
-
-// C is a console.
-type C = expect.C
 
 // Longline types a 400-byte line and prints its length: the console
 // takes it whole.
@@ -28,7 +29,7 @@ const DTBMagic = `xd -b '#P/dtb' | sed 1q`
 // rc runs the whole loop in one background process.  Reading
 // /dev/random first waits out the randomseed kproc, which keeps one
 // hart busy until the generator is seeded.
-func Busy(c *C, n int) {
+func Busy(c *expect.C, n int) {
 	c.Run(`dd -if /dev/random -of /dev/null -bs 8 -count 1 >[2]/dev/null`)
 	c.Run(`fn sys { dd -if /dev/zero -of /dev/null -bs 1 -count 20000 >[2]/dev/null }`)
 	c.Has(`{for(i in 1 2 3 4 5 6 7 8) {sys &}; wait} ; awk '$4 > 20000 { n++ } END { print "busy", n+0, "of", NR }' /dev/sysstat`,
@@ -40,7 +41,7 @@ func Busy(c *C, n int) {
 // to take less than ten times as long as one.  Reading /dev/random
 // first waits out the randomseed kproc: while it runs, idle harts spin
 // instead of sleeping and miss no wakeups.
-func ForkWake(c *C, n int) {
+func ForkWake(c *expect.C, n int) {
 	var h []string
 	for i := range n {
 		h = append(h, fmt.Sprint(i))
@@ -58,13 +59,13 @@ func ForkWake(c *C, n int) {
 // process's sstatus in its /proc/n/regs, then waits for the process:
 // if the kernel took the byte, the sleep would return to supervisor
 // mode at a user address.
-func Regs(c *C) {
+func Regs(c *expect.C) {
 	c.Has(`sleep 3 & sleep 1; awk 'BEGIN { printf "%c", 1 }' | dd -of /proc/$apid/regs -bs 1 -oseek 257 -count 1 -trunc 0 >[2=1]; wait; echo sleep done`,
 		"1+0 records out", "sleep done")
 }
 
 // FPSwitch runs eight floating point sums at once; all must be exact.
-func FPSwitch(c *C) {
+func FPSwitch(c *expect.C) {
 	c.Run(`fn fsum { awk 'BEGIN { for(i = 1; i <= 200000; i++) s += sqrt(i); printf "%.3f\n", s }' }`)
 	c.Has(`{for(i in 1 2 3 4 5 6 7 8) {fsum &}; wait} | awk '$1 == "59628702.799" { n++ } END { print "fp", n+0, "of", NR }'`, "fp 8 of 8")
 }

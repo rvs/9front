@@ -30,8 +30,8 @@
 // against 199 s one by one; 8 or 16 at once finish no sooner (93 s) and
 // the harts of a loaded host print out of step.
 //
-// A test reads like the fragment of .github/ci/qemutest that it
-// replaces:
+// A test describes the machine, boots a kernel on it and drives the
+// console:
 //
 //	func TestCPUType(t *testing.T) {
 //		c := boot(t, rva23, qemu.Machine{SMP: 2})
@@ -39,9 +39,8 @@
 //		c.Has("cat /dev/cputype", "riscv64 ", "idle wfi, sending IPIs")
 //	}
 //
-// The Machine says what the fragment's variables said; its DTS edits
-// the machine's own device tree as the fragment's dts() filter did, and
-// an edit that matches nothing fails the test.  The console is
-// expect.C: Want, WantNot, Send, RC, Run, Has and Lacks are the Tcl
-// procs of the same names.
+// The Machine has the settings that the test changes from the default,
+// and its DTS edits the machine's own device tree; an edit that
+// matches nothing fails the test.  The console is expect.C, with Want,
+// WantNot, Send, RC, Run, Has and Lacks.
 package qtest
