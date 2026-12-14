@@ -79,14 +79,25 @@ The smoke tests and the kernel tests are Go tests (`service/qtest`), run by
   checkout four times.  If storage matters, `retention-days` is the knob: the
   smoke tests download the roots in the same run, and the controller
   downloads a job's artifact once and keeps it until the job is over.
-- A build that stops making progress is not stopped.  One local build of the
-  riscv64 kernels went quiet after `mnt: unexpected reply from #9/0 tag 14`,
-  printed by the guest while it made the boot file system, and was killed
-  after 15 minutes.  The `expect` of `build.sh` has no timeout and the job's
-  limit in `kernel.yml` is `timeout-minutes: 180`, where the builds on GitHub
-  take 5 to 11 minutes (386, the longest, 630 s): a hung build holds a
-  runner for three hours.  A limit of 45 minutes is still four times the
-  longest build.
+- A build that stops making progress is not stopped, and it happens.  In run
+  49222054640 (`nixy` at 298fd02ae) seven builds finished in 351 to 443 s,
+  while `build (arm)` and `build (riscv64)` were still in the step `Build ARCH
+  userland and kernels` after 49 minutes.  `smoke` and `release` need all nine
+  builds, so they never started, and the run ends when the job's limit does,
+  `timeout-minutes: 180` in `kernel.yml`, three hours after it started.  Two
+  of the 27 builds seen on GitHub hung (7%), which would put a hung build in
+  about half of the runs of nine; two is a small sample.  A local build of
+  `108ca1dbb`, which does not have the three kernel fixes, went quiet in the
+  same way: the riscv64 kernels, after `mnt: unexpected reply from #9/0 tag
+  14`, printed by the guest while it made the boot file system; it was
+  killed after 15 minutes, and the second try took 3 min 26 s.  The guest is
+  the amd64 bootstrap of the latest release, so the series' sources are
+  compiled in it and not run, and the fixes are not the cause.  The `expect`
+  of `build.sh` has no timeout, and the builds on GitHub take 5 to 11 minutes
+  (386, the longest, 630 s).  A limit of 45 minutes on the job is four times
+  the longest build, and bounds the loss; a watchdog in `build.sh` (a timeout
+  on the `expect`, kill the guest, try once more) would make a hang cost
+  minutes, and the run would finish.
 - A GitHub failure at report time loses the verdict.  `finish` in
   `internal/controller/runner.go` saves the job as done and then
   reports to GitHub; if that fails, the `unreported` event is logged and
@@ -180,11 +191,14 @@ Not code, or code that is waiting for a decision:
   architecture builds, so the other maintainers of `et` may want to see it
   first.  After `et` takes them, a rebase drops the three commits (see the
   section above).
-- **A time limit for the build job in `kernel.yml`.**  It is
-  `timeout-minutes: 180` now, and the builds on GitHub take 5.5 to 10.5
-  minutes; `timeout-minutes: 45` would stop a hung build after four times the
-  longest one.  It is one line in a workflow, which the owner reviews, so it
-  was not changed.
+- **A time limit for the build job in `kernel.yml`, or a watchdog in
+  `build.sh`.**  The limit is `timeout-minutes: 180` now, and the builds on
+  GitHub take 5.5 to 10.5 minutes; `timeout-minutes: 45` would stop a hung
+  build after four times the longest one (see the build that hangs, above;
+  run 49222054640 had two).  The watchdog is better, since a stopped build
+  still fails the run: it is a timeout on the `expect` of `build.sh`, which
+  kills the guest and starts it again once.  Both are CI files, which the
+  owner reviews, so neither was changed.
 - **A window for a job with userland on the real BeagleV-Fire.**  What this
   series changed on that path (the CI's packing of the root, the agent's
   unpacking, `nixy 9p` instead of the old 9P server, the rename to `nixy`)
