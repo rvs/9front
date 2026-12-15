@@ -95,18 +95,6 @@ each would take:
   they would be a step of the smoke job, which has the roots, with
   `-run '^TestBootTarget'`: a change of `smoke.yml`, which is the owner's.
 
-### The module's tests run by hand
-
-The smoke tests and the kernel tests are Go tests (`service/qtest`), run by
-`smoke.yml`; `kernel.yml` builds with `nixy build`, and `nixy boot` is the
-launcher a developer runs.  Left:
-
-- No workflow runs `go vet ./... && go test ./...` in `service`, so
-  `TestLauncher`, which holds `Boot` to the shell launcher it replaced,
-  `nixy build`'s test of how it reads the console, and the rest of the
-  module's tests run where somebody runs them.  The CI runs only `go test
-  ./qtest`.  A workflow for the module is small.
-
 ## Found, not fixed
 
 - `kernel.yml` uploads the complete root of 386, amd64, arm64 and riscv64

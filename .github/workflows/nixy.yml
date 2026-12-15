@@ -1,0 +1,77 @@
+name: nixy
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nixy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: nix/service/go.mod
+          cache: false
+
+      # qtest skips without kernels and roots, which smoke.yml has.
+      - name: Vet and test
+        working-directory: nix/service
+        run: |
+          go vet ./...
+          go test ./...
+
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [linux, darwin]
+        arch: [amd64, arm64]
+    name: build ${{ matrix.os }}-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: nix/service/go.mod
+          cache: false
+
+      # Static and pure Go, so one runner cross-compiles them all.
+      - name: Build
+        env:
+          GOOS: ${{ matrix.os }}
+          GOARCH: ${{ matrix.arch }}
+          CGO_ENABLED: '0'
+        run: |
+          out="$RUNNER_TEMP/nixy-$GOOS-$GOARCH"
+          mkdir "$out"
+          for c in nixy etsoc1 bench; do
+            go -C nix/service build -trimpath -o "$out/$c" "./cmd/$c"
+          done
+          tar -C "$RUNNER_TEMP" -czf "nixy-$GOOS-$GOARCH.tar.gz" "nixy-$GOOS-$GOARCH"
+
+      # tar keeps the executable modes, which an artifact's zip loses.
+      - name: Upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nixy-${{ matrix.os }}-${{ matrix.arch }}-${{ github.sha }}
+          path: nixy-${{ matrix.os }}-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+          retention-days: 30

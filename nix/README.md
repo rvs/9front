@@ -88,6 +88,10 @@ is nothing to test, the lab says so in a reply.
 
 - `service/`: the Go module `nixy`, with three programs: `nixy`, the
   lab; `etsoc1`, for the ET-SoC-1 card; and `bench`, for the benchmarks.
+  `.github/workflows/nixy.yml` vets and tests the module on each push
+  and builds the three for Linux and macOS, amd64 and arm64: the
+  artifacts `nixy-OS-ARCH-SHA` of the run, a tarball each.  The serial
+  ports and the 9P server have code for Linux and macOS only.
   - `nixy serve`: the controller.
   - `nixy plan`: lists what the controller would queue now; changes
     nothing.
