@@ -55,10 +55,10 @@ requests and new comments, and for each commit not yet tested it
 
 With `"userland": true` in the controller's config, the controller also
 sends the whole `root-riscv64.tar.gz` (about 150 MB per job).  The CI
-packs it (`.github/ci/root.sh`) from the commit it built: the commit's
-files with the build's products unpacked over them, the root that the
-smoke tests (`service/qtest`) boot.  So the agent needs neither git nor
-GitHub.  The agent
+packs it, in the step "Pack the root" of `kernel.yml`, from the commit
+it built: the commit's files with the build's products unpacked over
+them, the root that the smoke tests (`service/qtest`) boot.  So the
+agent needs neither git nor GitHub.  The agent
 
 1. unpacks it into `/var/lib/nixy/userland/roots/<job>`, and adds a
    hook at the end of `rc/bin/termrc.local`,

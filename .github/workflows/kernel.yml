@@ -60,10 +60,17 @@ jobs:
 
       # The smoke tests and the board lab boot from this: the kernel and
       # the root it mounts, in a single download.  The tarball is already
-      # compressed.  The architectures are those of smoke.yml.
+      # compressed.  The architectures are those of smoke.yml.  The root
+      # is the commit's files, from git archive since the build has
+      # changed the checkout, with the build's tarball over them.
       - name: Pack the root
         if: contains(fromJSON('["386", "amd64", "arm64", "riscv64"]'), matrix.arch)
-        run: .github/ci/root.sh '${{ matrix.arch }}'
+        run: |
+          d=$(mktemp -d -p "$RUNNER_TEMP")
+          chmod 755 "$d"
+          git archive HEAD | tar -x -C "$d"
+          tar -x -f '${{ matrix.arch }}.tar.gz' -C "$d"
+          tar -c -z -f 'root-${{ matrix.arch }}.tar.gz' -C "$d" --owner=0 --group=0 --numeric-owner .
 
       - name: Upload the root
         if: contains(fromJSON('["386", "amd64", "arm64", "riscv64"]'), matrix.arch)
