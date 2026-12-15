@@ -60,9 +60,7 @@ func runBoot(args []string) error {
 		return err
 	}
 	if *list {
-		for _, i := range target.List(cfg) {
-			fmt.Printf("%s\t%s\t%s\n", i.Name, i.Style, i.Doc)
-		}
+		printList(os.Stdout, target.List(cfg))
 		return nil
 	}
 	if help {
@@ -193,6 +191,15 @@ func console(ctx context.Context, m boot.Machine, job boot.Job, name string) err
 // kitty's keyboard, paste, focus and mouse modes, a hidden cursor, no
 // line wrap, the alternate screen.
 const resetTerminal = "\033[<u\033[?2048l\033[?2004l\033[?1004l\033[?1016l\033[?1006l\033[?1003l\033[?7h\033[?25h\033[?1049l"
+
+// printList lists targets, with their styles, for -list.
+func printList(w io.Writer, targets []target.Info) {
+	tw := tabwriter.NewWriter(w, 0, 8, 2, ' ', 0)
+	for _, i := range targets {
+		fmt.Fprintf(tw, "%s\t%s\t%s\n", i.Name, i.Style, i.Doc)
+	}
+	tw.Flush()
+}
 
 // printKeys lists keys, with their values, for -set help.
 func printKeys(w io.Writer, keys []config.Key) {
