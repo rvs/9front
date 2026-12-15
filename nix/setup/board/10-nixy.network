@@ -10,4 +10,4 @@ RequiredForOnline=yes
 
 [Network]
 DHCP=ipv4
-Address=10.45.0.60/24
+Address=@ADDRESS@

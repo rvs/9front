@@ -1,14 +1,15 @@
 #!/bin/sh
 # Setup of the nixy controller on the trusted machine that holds the
 # GitHub App's key.  Run as root from this directory:
-#	sh install.sh nixy app.pem tailcat tailcat-key.json \
-#		'aifoundry1 ssh-ed25519 AAAA...'
+#	sh install.sh nixy app.pem 'agent-host ssh-ed25519 AAAA...'
 # The last argument is the agent host's ssh host key, as a known_hosts
-# line.  Idempotent; prints the public key for the agent's install.sh.
+# line.  What the proxy of the agent's target runs, if it has one, is
+# the lab's to install.  Idempotent; prints the public key for the
+# agent's install.sh.
 set -eu
 cd "$(dirname "$0")"
-[ $# -eq 5 ] || { sed -n '2,7p' "$0" >&2; exit 2; }
-bin=$1 pem=$2 tailcat=$3 tckey=$4 hostkey=$5
+[ $# -eq 3 ] || { sed -n '2,8p' "$0" >&2; exit 2; }
+bin=$1 pem=$2 hostkey=$3
 
 if [ -e /usr/local/bin/nixy ] && ! cmp -s "$bin" /usr/local/bin/nixy; then
 	echo "install.sh: /usr/local/bin/nixy already exists and differs; inspect it before replacing it" >&2
@@ -22,10 +23,6 @@ install -d -o root -g nixy -m 0750 /etc/nixy
 install -d -o nixy -g nixy -m 0750 /var/lib/nixy
 
 install -m 0755 "$bin" /usr/local/bin/nixy
-install -m 0755 "$tailcat" /usr/local/bin/tailcat
-install -d -o nixy -g nixy -m 0700 /var/lib/nixy/.config /var/lib/nixy/.config/tailcat \
-	/var/lib/nixy/.config/tailcat/keys
-install -o nixy -g nixy -m 0600 "$tckey" /var/lib/nixy/.config/tailcat/keys/client-default.private.json
 
 # the App's key, readable by the service only
 install -o root -g nixy -m 0640 "$pem" /etc/nixy/app.pem

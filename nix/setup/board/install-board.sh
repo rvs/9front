@@ -1,9 +1,14 @@
 #!/bin/sh
 # One-time board setup for nixy.  Run on the board as root, from a
-# directory holding these files and lab.pub, the lab's public key.
+# directory holding these files and lab.pub, the lab's public key,
+# with the board's fixed address on the lab's network:
+#	sh install-board.sh 192.168.7.2/24
 # Idempotent.
 set -eu
 cd "$(dirname "$0")"
+addr=${1:?usage: install-board.sh address/prefix}
+echo "$addr" | grep -Eqx '[0-9]{1,3}(\.[0-9]{1,3}){3}/[0-9]{1,2}' ||
+	{ echo "install-board.sh: $addr is not an IPv4 address/prefix" >&2; exit 1; }
 test -s lab.pub
 
 # staging account: key-only, forced command, no shell
@@ -24,7 +29,8 @@ cp /sys/firmware/fdt /boot/firmware/bvf/board.dtb
 sync
 
 # fixed address beside DHCP; eth0.network stays, this sorts first
-install -m 0644 10-nixy.network /etc/systemd/network/10-nixy.network
+sed "s|@ADDRESS@|$addr|" 10-nixy.network >/etc/systemd/network/10-nixy.network
+chmod 0644 /etc/systemd/network/10-nixy.network
 networkctl reload
 
 ./install-hook.sh

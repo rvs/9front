@@ -439,7 +439,7 @@ func TestJobOverridesBootArgsMarkersAndTimeout(t *testing.T) {
 	c := cfg()
 	c.JobTimeout = 10 * time.Millisecond // too short; the job's own applies
 	j := Job{Nonce: "n2", Kernel: []byte("K"),
-		BootArgs: "console=0 nobootprompt=tcp fs=10.45.0.1",
+		BootArgs: "console=0 nobootprompt=tcp fs=192.0.2.1",
 		Pass:     []*regexp.Regexp{regexp.MustCompile(`^NIXY-TESTS-PASS n2$`)},
 		Fail:     []*regexp.Regexp{regexp.MustCompile(`bootargs is`)},
 		Timeout:  time.Second,
@@ -451,7 +451,7 @@ func TestJobOverridesBootArgsMarkersAndTimeout(t *testing.T) {
 	if r.Verdict != console.Pass || r.Stage != console.StageRoot {
 		t.Fatalf("%v/%v %s", r.Verdict, r.Stage, r.Reason)
 	}
-	if !strings.Contains(script, `setenv bootargs "console=0 nobootprompt=tcp fs=10.45.0.1"`) {
+	if !strings.Contains(script, `setenv bootargs "console=0 nobootprompt=tcp fs=192.0.2.1"`) {
 		t.Errorf("ci.scr:\n%s", script)
 	}
 

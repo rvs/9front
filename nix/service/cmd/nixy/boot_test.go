@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -126,4 +127,50 @@ func TestConfigPathIsTheUsersThenTheHosts(t *testing.T) {
 	if p := configPath(); p != mine {
 		t.Errorf("with the user's: %s", p)
 	}
+}
+
+func TestConfigPrintsAKey(t *testing.T) {
+	cfg := filepath.Join(t.TempDir(), "labs.json")
+	if err := os.WriteFile(cfg, []byte(`{"target": "b", "targets": {"b": {"style": "uboot", "serial": "/dev/x",
+		"board_host": "nixy@h", "power_unit": "p@%s.service", "root_addr": "192.168.7.1"}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"target"}, "b\n"},
+		{[]string{"state_dir"}, "/var/lib/nixy\n"},
+		{[]string{"userland"}, "false\n"},
+		{[]string{"-target", "b", "power_unit"}, "p@%s.service\n"},
+		{[]string{"-target", "b", "root_addr"}, "192.168.7.1\n"},
+		{[]string{"-target", "b", "baud"}, "115200\n"},
+		{[]string{"-target", "b", "ssh_key"}, "/etc/nixy/board_ed25519\n"},
+		{[]string{"-target", "b", "userland_boot_args"}, ""},
+	} {
+		got, err := capture(func() error { return runConfig(append([]string{"-config", cfg}, tc.args...)) })
+		if err != nil || got != tc.want {
+			t.Errorf("%v: %q, %v; want %q", tc.args, got, err, tc.want)
+		}
+	}
+	for _, args := range [][]string{{"nope"}, {"targets"}, {"-target", "b", "nope"}, {"-target", "c", "baud"}} {
+		if _, err := capture(func() error { return runConfig(append([]string{"-config", cfg}, args...)) }); err == nil {
+			t.Errorf("%v: no error", args)
+		}
+	}
+}
+
+// capture is what f prints on the standard output.
+func capture(f func() error) (string, error) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		return "", err
+	}
+	old := os.Stdout
+	os.Stdout = w
+	err = f()
+	os.Stdout = old
+	w.Close()
+	b, _ := io.ReadAll(r)
+	return string(b), err
 }

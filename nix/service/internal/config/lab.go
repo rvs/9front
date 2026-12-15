@@ -3,6 +3,7 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"regexp"
 	"time"
 
@@ -33,7 +34,8 @@ type Lab struct {
 	LinuxReady   string   `json:"linux_ready" doc:"pattern of the console line that says Linux is up"`
 	Pass         []string `json:"pass" doc:"patterns of a console line that passes the kernel"`
 	Fail         []string `json:"fail" doc:"patterns of a console line that fails the kernel"`
-	UserlandArgs string   `json:"userland_boot_args" doc:"the kernel's command line in the agent's userland jobs, which mounts the root it serves; the agent runs none without it"`
+	RootAddr     string   `json:"root_addr" doc:"the host's IPv4 address on the board's network, where nixy 9p serves the root of the agent's userland jobs; the agent runs none without it"`
+	UserlandArgs string   `json:"userland_boot_args" doc:"the kernel's command line in the agent's userland jobs, which mounts the root; one of root_addr if not given"`
 
 	pass, fail []*regexp.Regexp
 	ready      *regexp.Regexp
@@ -93,6 +95,14 @@ func ParseLab(name string, params map[string]json.RawMessage) (*Lab, error) {
 	if _, err := board.JobScript(c.Board(), "check"); err != nil {
 		return nil, fmt.Errorf("%s: boot_args, load_cmd, kernel_addr, fdt_addr, board_dir or dtb: %w", what, err)
 	}
+	if c.RootAddr != "" {
+		if ip := net.ParseIP(c.RootAddr); ip == nil || ip.To4() == nil {
+			return nil, fmt.Errorf("%s: root_addr %q is not an IPv4 address", what, c.RootAddr)
+		}
+		if c.UserlandArgs == "" {
+			c.UserlandArgs = UserlandArgs(c.RootAddr)
+		}
+	}
 	if c.UserlandArgs != "" {
 		ub := c.Board()
 		ub.BootArgs = c.UserlandArgs
@@ -101,6 +111,12 @@ func ParseLab(name string, params map[string]json.RawMessage) (*Lab, error) {
 		}
 	}
 	return &c, nil
+}
+
+// UserlandArgs is the command line that boots a kernel on the root
+// that addr serves, as the board's user.
+func UserlandArgs(addr string) string {
+	return "console=0 nobootprompt=tcp fs=" + addr + " auth=" + addr + " user=glenda service=terminal"
 }
 
 // LabKeys are the keys of a board that a stanza describes, with their

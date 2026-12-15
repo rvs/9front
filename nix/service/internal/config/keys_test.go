@@ -15,7 +15,7 @@ func TestLabKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(keys) != 21 {
+	if len(keys) != 22 {
 		t.Errorf("%d keys documented", len(keys))
 	}
 	for _, k := range keys {

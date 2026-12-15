@@ -44,7 +44,7 @@ const (
 
 // A Card is how to reach one.
 type Card struct {
-	Host    string // ssh destination of the card's host, e.g. root@esperanto-soc5
+	Host    string // ssh destination of the card's host, e.g. root@card-host
 	SSH     string // ssh program; ssh if empty
 	Console string // the Maxion's UART, e.g. /dev/ttyUSB3
 	SP      string // the service processor's UART, logged if set

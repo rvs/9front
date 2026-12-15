@@ -191,6 +191,8 @@ func TestLabRejects(t *testing.T) {
 		{base + `,"pass":[]`, "pass"},
 		{base + `,"boot_args":"a;b"`, "targets.b: boot_args"},
 		{base + `,"userland_boot_args":"a;b"`, "targets.b: userland_boot_args"},
+		{base + `,"root_addr":"lab-host"`, "root_addr"},
+		{base + `,"root_addr":"::1"`, "root_addr"},
 		{base + `,"load_cmd":"load mmc 0:2; reset"`, "load_cmd"},
 		{base + `,"power_unit":"x.service"`, "power_unit"},
 		{base + `,"board_host":"-oProxyCommand=x"`, "targets.b: board_host"},
@@ -203,5 +205,21 @@ func TestLabRejects(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want mention of %q", tc.params, err, tc.want)
 		}
+	}
+}
+
+func TestRootAddrMakesTheUserlandCommandLine(t *testing.T) {
+	params := map[string]json.RawMessage{"serial": []byte(`"/dev/x"`), "board_host": []byte(`"lab@h"`),
+		"power_unit": []byte(`"p@%s.service"`), "root_addr": []byte(`"192.168.7.1"`)}
+	b, err := ParseLab("b", params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "console=0 nobootprompt=tcp fs=192.168.7.1 auth=192.168.7.1 user=glenda service=terminal"; b.UserlandArgs != want {
+		t.Errorf("userland_boot_args %q", b.UserlandArgs)
+	}
+	params["userland_boot_args"] = []byte(`"console=0 fs=192.168.7.1"`)
+	if b, err = ParseLab("b", params); err != nil || b.UserlandArgs != "console=0 fs=192.168.7.1" {
+		t.Errorf("given: %q, %v", b.UserlandArgs, err)
 	}
 }

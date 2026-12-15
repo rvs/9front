@@ -1,9 +1,9 @@
-// nixy may start the two plug units and nothing else.
+// nixy may start the board's two power units and nothing else.
 polkit.addRule(function(action, subject) {
 	if (action.id == "org.freedesktop.systemd1.manage-units" &&
 	    subject.user == "nixy" &&
 	    action.lookup("verb") == "start" &&
-	    (action.lookup("unit") == "bvf-power@on.service" ||
-	     action.lookup("unit") == "bvf-power@off.service"))
+	    (action.lookup("unit") == "@POWER_ON@" ||
+	     action.lookup("unit") == "@POWER_OFF@"))
 		return polkit.Result.YES;
 });

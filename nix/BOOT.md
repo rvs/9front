@@ -103,7 +103,7 @@ service and the agent use:
         "bvf": {"style": "uboot", "serial": "/dev/serial/by-id/usb-FTDI-...",
                 "board_host": "nixy@board-host",
                 "power_unit": "bvf-power@%s.service",
-                "userland_boot_args": "console=0 nobootprompt=tcp fs=HOST auth=HOST user=glenda service=terminal"},
+                "root_addr": "HOST"},
         "lab": {"style": "agent", "host": "nixy@lab-host"}
       }
     }
@@ -117,12 +117,14 @@ the configuration.
 `known_hosts`, `board_dir`, `dtb`, `power_unit`, `boot_args`, `load_cmd`,
 `kernel_addr`, `fdt_addr`, `off_time`, `job_timeout`, `linger`,
 `linux_timeout`, `recover_tries`, `linux_ready`, `pass`, `fail`,
-`userland_boot_args`).  `serial`, `board_host` and `power_unit` are
+`root_addr`, `userland_boot_args`).  `serial`, `board_host` and `power_unit` are
 required, because they say which board it is; the defaults of the others
 are those of a BeagleV-Fire that `setup/board` prepared.
-`userland_boot_args` is the command line of the agent's userland jobs,
-which mounts the root that the host serves; an agent whose board has none
-runs kernel-only jobs only.  Each stanza is a whole board: its own
+`root_addr` is the host's IPv4 address on the board's network, where
+`nixy 9p` serves the root of the agent's userland jobs, and
+`userland_boot_args` their command line, which mounts it (by default
+`nobootprompt=tcp fs=` and `auth=` the `root_addr`); an agent whose
+board has neither runs kernel-only jobs only.  Each stanza is a whole board: its own
 staging account, ssh key, power unit and serial port.
 
 `agent`: `host` (required: the ssh destination of the agent's account),

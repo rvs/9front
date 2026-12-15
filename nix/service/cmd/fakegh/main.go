@@ -20,7 +20,7 @@ import (
 
 func main() {
 	listen := flag.String("listen", "127.0.0.1:8099", "`address` to serve on")
-	repo := flag.String("repo", "aifoundry-org/9front", "`owner/name`")
+	repo := flag.String("repo", "owner/9front", "`owner/name`")
 	member := flag.String("member", "riscv64/9bvf", "kernel's `path` in the tarball")
 	flag.Parse()
 	if flag.NArg() != 1 {

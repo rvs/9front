@@ -9,6 +9,7 @@
 //	nixy plan [-config file]
 //	nixy agent [-config file]
 //	nixy remote [-config file]
+//	nixy config [-config file] [-target name] [key]
 //	nixy 9p [-listen addr] [-v] dir
 //	nixy build [-C dir] [-idle d] arch amd64.tar.gz
 //
@@ -23,7 +24,9 @@
 // key; agent runs next to the board and remote is the forced command
 // through which the controller reaches it.  Both serve and agent use
 // the configuration's target: an agent target, for the controller, and
-// the agent's uboot board.  9p serves the board's root.
+// the agent's uboot board.  9p serves the board's root.  config prints
+// the path of the configuration, or a key of it or of a target, for
+// the setup scripts.
 //
 // build rebuilds an architecture's userland and kernels in an amd64
 // QEMU guest booted on a checkout, and packs them as arch.tar.gz, the
@@ -54,6 +57,8 @@ func main() {
 		err = runAgent(os.Args[2:])
 	case "remote":
 		err = remote(os.Args[2:])
+	case "config":
+		err = runConfig(os.Args[2:])
 	case "9p":
 		err = serveRoot(os.Args[2:])
 	case "build":
@@ -68,6 +73,6 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintf(os.Stderr, "usage: nixy boot|serve|plan|agent|remote|9p|build [flags] ...\n")
+	fmt.Fprintf(os.Stderr, "usage: nixy boot|serve|plan|agent|remote|config|9p|build [flags] ...\n")
 	os.Exit(2)
 }

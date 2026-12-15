@@ -14,7 +14,7 @@ var now = time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
 
 func policy() Policy {
 	return Policy{
-		Repo:          "aifoundry-org/9front",
+		Repo:          "owner/9front",
 		AllowForks:    true,
 		MaxAge:        72 * time.Hour,
 		RetestCommand: "/nixy retest",
@@ -32,7 +32,7 @@ func emptyState(t *testing.T) *state.State {
 
 func push(id int64, sha, branch string, age time.Duration) github.Run {
 	return github.Run{ID: id, RunAttempt: 1, Event: "push", Status: "completed", Conclusion: "success",
-		HeadSHA: sha, HeadBranch: branch, HeadRepo: "aifoundry-org/9front", Repo: "aifoundry-org/9front",
+		HeadSHA: sha, HeadBranch: branch, HeadRepo: "owner/9front", Repo: "owner/9front",
 		CreatedAt: now.Add(-age), HTMLURL: "https://github.com/run/" + sha}
 }
 
@@ -63,7 +63,7 @@ func TestPlanAcceptsCompletedRuns(t *testing.T) {
 		t.Fatalf("new: %s", keys(got.New))
 	}
 	j := got.New[1]
-	if j.SHA != "a1" || j.Branch != "main" || j.Event != "push" || j.Group != "push:aifoundry-org/9front:main" ||
+	if j.SHA != "a1" || j.Branch != "main" || j.Event != "push" || j.Group != "push:owner/9front:main" ||
 		j.State != state.Queued || j.RunURL == "" || !j.Created.Equal(now.Add(-time.Hour)) {
 		t.Errorf("%+v", j)
 	}

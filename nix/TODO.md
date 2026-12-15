@@ -7,13 +7,13 @@ problems found and not fixed.
 
 ### The 9P server is as open as the lab network
 
-`nixy 9p` listens on 10.45.0.1:564, a private network between the lab
-host and the board, and serves the current job's root to whoever
+`nixy 9p` listens on the board's `root_addr`, port 564, on what should
+be a private network between the lab host and the board, and serves the current job's root to whoever
 connects.  The root is a commit's public source and its build, nothing
 secret.  Hardening that was worked out and not done:
 
-- `IPAddressDeny=any` and `IPAddressAllow=10.45.0.60`, the board, on
-  `nixy-9p.service`, so that no other host on the network can mount
+- `IPAddressDeny=any` and `IPAddressAllow=` the board's address, on
+  `nixy-9p.service` (the host's `install.sh` has it from `board_host`), so that no other host on the network can mount
   the root;
 - remove the `root` link when a job ends, so that between jobs the server
   has nothing to show;
@@ -241,7 +241,7 @@ lines, from reading the code:
   before it runs it.  About 800 lines fewer.
 - A synchronous agent: one ssh session is one job, so `nixy remote` takes the
   board's lock, runs the job and prints the verdict, with no spool and no
-  loop in the daemon.  The `tailcat` link is reliable enough for it.  Another
+  loop in the daemon.  The controller's link to the agent is reliable enough for it.  Another
   500 to 650 lines fewer beyond the item before, and it needs a real job on
   the board, in a window the owner chooses.
 - A smaller GitHub client that keeps every feature the controller has: about

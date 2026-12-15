@@ -20,7 +20,7 @@ machine next to the board:
 - The **controller** (`nixy serve`, on a trusted machine) holds the
   App's key and does all the GitHub work: it polls GitHub, downloads
   artifacts and reports check runs.  It needs no inbound connections.
-- The **agent** (`nixy agent`, on aifoundry1) has no GitHub access at
+- The **agent** (`nixy agent`, on the host next to the board) has no GitHub access at
   all.  It boots kernels the controller submits over ssh, through an
   account whose only command is `nixy remote` (submit, status, raw,
   cancel, health), and keeps the reports until the controller fetches
@@ -29,15 +29,16 @@ machine next to the board:
 Every minute the controller lists completed workflow runs, open pull
 requests and new comments, and for each commit not yet tested it
 
-1. downloads the run's `root-riscv64-*` artifact and extracts the
-   kernel from the `root-riscv64.tar.gz` in it, the complete root that
-   the CI packs; if there is no such artifact or kernel, it does
-   nothing more (no check run, no comment),
-2. creates a queued check run (`BeagleV-Fire`),
+1. downloads the run's artifact named `artifact_prefix`, such as
+   `root-riscv64-*`, and extracts `kernel` from the `tarball` in it,
+   such as `root-riscv64.tar.gz`, the complete root that the CI packs;
+   if there is no such artifact or kernel, it does nothing more (no
+   check run, no comment),
+2. creates a queued check run (`check_name`),
 3. submits the kernel to the agent, which copies it over SSH to the
    board's boot partition while the board runs Linux, with a one-shot
    U-Boot script,
-4. power-cycles the board with the Matter plug and watches the UART
+4. power-cycles the board with its power units and watches the UART
    until the kernel prints `bootargs is` (pass) or `panic: ` (fail), or
    times out,
 5. power-cycles the board back into Linux and completes the check run
@@ -54,7 +55,7 @@ requests and new comments, and for each commit not yet tested it
 ### Userland tests
 
 With `"userland": true` in the controller's config, the controller also
-sends the whole `root-riscv64.tar.gz` (about 150 MB per job).  The CI
+sends the whole tarball (about 150 MB per job for riscv64).  The CI
 packs it, in the step "Pack the root" of `kernel.yml`, from the commit
 it built: the commit's files with the build's products unpacked over
 them, the root that the smoke tests (`service/qtest`) boot.  So the
@@ -63,10 +64,11 @@ agent needs neither git nor GitHub.  The agent
 1. unpacks it into `/var/lib/nixy/userland/roots/<job>`, and adds a
    hook at the end of `rc/bin/termrc.local`,
 2. points `/var/lib/nixy/userland/root` at it, which `nixy 9p`
-   serves on 10.45.0.1:564 (`nixy-9p.socket`, 9P2000, no
-   authentication),
-3. boots the kernel with `nobootprompt=tcp fs=10.45.0.1 auth=10.45.0.1
-   user=glenda service=terminal`.  The kernel gets an address by DHCP
+   serves on the board's `root_addr`, port 564 (`nixy-9p.socket`,
+   9P2000, no authentication),
+3. boots the kernel with `nobootprompt=tcp fs=ADDR auth=ADDR
+   user=glenda service=terminal`, ADDR the `root_addr`, or with the
+   board's `userland_boot_args`.  The kernel gets an address by DHCP
    and mounts the root.  Once the network is up, the hook runs
    `/usr/glenda/bin/rc/smoke` (the CI's smoke tests, which reach
    example.com) and prints `NIXY-TESTS-PASS <nonce>` or
@@ -98,7 +100,7 @@ is nothing to test, the lab says so in a reply.
   - `nixy agent`: the agent; `nixy remote` is its ssh command.
   - `nixy boot kernel`: boots a local kernel on the configuration's
     `target` and prints the console; on the controller that is the
-    agent's board.  On aifoundry1 stop `nixy-agent` first, since both
+    agent's board.  On the agent's host stop `nixy-agent` first, since both
     use the board.
   - `nixy boot -target NAME kernel` and `nixy boot -list`: the same on
     another machine of the configuration, a QEMU, an ET-SoC-1 card or
@@ -127,9 +129,16 @@ is nothing to test, the lab says so in a reply.
     below).
 - `setup/controller/`: setup of the controller (`install.sh`, as root;
   it prints the key that the agent's setup takes).
-- `setup/host/`: setup of aifoundry1 (`install.sh key`, as root).
-- `setup/board/`: one-time setup of the board (`install-board.sh`,
-  `install-hook.sh`, with sudo on the board).
+- `setup/host/`: setup of the agent's host (`install.sh key`, as root),
+  from its `labs.json`.
+- `setup/board/`: one-time setup of a BeagleV-Fire (`install-board.sh
+  address/prefix`, `install-hook.sh`, with sudo on the board).
+
+Nothing in `setup` is a lab's: the installers read the lab's
+`/etc/nixy/labs.json` with `nixy config` (see "Configuration") or take
+it as arguments, and what is the lab's own hardware or network, the
+units that switch the board's power and the program of an agent's ssh
+`proxy`, the lab installs (see "Power").
 - `BOOT.md`: the styles of boot (the board, QEMU, the ET-SoC-1 card),
   the targets of the configuration, and how to add a board.
 - `TODO.md`: what was left alone on purpose, and known problems.
@@ -139,12 +148,14 @@ checks the board's ssh host key.  `install-board.sh` wants `lab.pub`
 beside it, a copy of the agent's `/etc/nixy/board_ed25519.pub`
 (which the host's `install.sh` makes); no installer writes
 `/etc/nixy/board_known_hosts`, so once the board is set up, record
-its key on aifoundry1:
+its key on the agent's host (the host's `install.sh` prints the
+command until it is there):
 
-    ssh-keyscan -t ed25519 10.45.0.60 >/etc/nixy/board_known_hosts
+    ssh-keyscan -t ed25519 BOARD >/etc/nixy/board_known_hosts
 
 Build: `cd service && CGO_ENABLED=0 go build ./cmd/nixy`, then install
-the binary as `/usr/local/bin/nixy` on aifoundry1.  `go build
+the binary as `/usr/local/bin/nixy` on the agent's host, before its
+`install.sh`, which runs it.  `go build
 ./cmd/bench` makes the other, which is not installed there: it runs
 where the results are.
 
@@ -168,7 +179,7 @@ The agent's names its board:
       "targets": {
         "bvf": {"style": "uboot", "serial": "/dev/serial/by-id/usb-FTDI-...",
                 "board_host": "nixy@BOARD", "power_unit": "bvf-power@%s.service",
-                "userland_boot_args": "console=0 nobootprompt=tcp fs=HOST auth=HOST user=glenda service=terminal"}
+                "root_addr": "HOST"}
       }
     }
 
@@ -186,12 +197,14 @@ The controller's has the GitHub side, and the agent as its target:
       "target": "lab",
       "targets": {
         "lab": {"style": "agent", "host": "nixy@AGENT",
-                "proxy": "/usr/local/bin/tailcat --key=client-default %h 22"}
+                "proxy": "ssh -W %h:%p jump-host"}
       }
     }
 
-`repo`, `app_id`, `kernel`, `check_name`, `artifact_prefix`, `tarball`
-and `target` are required of the service; `userland` needs a target that
+`nixy config [-target NAME] KEY` prints a key, and `nixy config` the
+path of the file that nixy reads.  `repo`, `app_id`, `kernel`,
+`check_name`, `artifact_prefix`, `tarball` and `target` are required of
+the service; `userland` needs a target that
 boots a root, an agent.  The service holds `state_dir/serve.lock`, and
 the lock of its target if it has one; the agent holds its board's
 (`lock-NAME`, or the stanza's `lock`).
@@ -202,6 +215,15 @@ board's serial port, host, power unit and userland command line, the
 check name, artifact prefix and tarball were defaults in the code: move
 them into a stanza and into `labs.json` as above, and remove the old
 file.
+
+## Power
+
+The board's `power_unit`, such as `bvf-power@%s.service`, names the two
+systemd units that switch it, with `on` and `off` for `%s`: oneshot
+units, run as root, that fail unless the board's power has switched.
+They are the lab's: a relay, a smart plug, a PDU.  The host's
+`install.sh` lets the agent start those two and no other (polkit,
+`50-nixy.rules`), and warns while they are not installed.
 
 ## How it is built
 
@@ -470,7 +492,8 @@ protection rules once it has reported.
 artifact holds a given kernel, and prints the check runs it receives:
 
     fakegh /tmp/9bvf10 &      # listens on 127.0.0.1:8099
-    # dry.json, a labs.json with "api_url": "http://127.0.0.1:8099",
+    # dry.json, a labs.json with "repo": "owner/9front",
+    # "api_url": "http://127.0.0.1:8099",
     # "app_id": "1", "installation_id": 1, any RSA key as private_key,
     # its own state_dir, and a target
     sudo -u nixy nixy serve -config dry.json

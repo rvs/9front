@@ -1,8 +1,8 @@
-// Package power switches the board's smart plug.
+// Package power switches the board's power.
 //
-// The service never holds the Matter controller's keys.  It asks systemd
-// to start a root-owned oneshot unit, bvf-power@on or bvf-power@off,
-// which polkit lets the service user start and nothing else.
+// The service never holds the keys of the power switch.  It asks systemd
+// to start a root-owned oneshot unit, the board's power_unit with on or
+// off, which polkit lets the service user start and nothing else.
 package power
 
 import (

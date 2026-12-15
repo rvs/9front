@@ -247,7 +247,7 @@ var scenarios = []struct {
 	}},
 	{"interrupted", func(w *world) {
 		w.r.State.Put(&state.Job{Key: "run:1:1", RunID: 1, Attempt: 1, SHA: "abc", Branch: "main", Event: "push",
-			RunURL: "https://github.com/run/abc", Group: "push:aifoundry-org/9front:main", Created: now,
+			RunURL: "https://github.com/run/abc", Group: "push:owner/9front:main", Created: now,
 			State: state.Running, Tries: 2, CheckRunID: 1, Started: now})
 		w.r.State.Save()
 		w.gh.checks = map[int64]github.CheckRun{1: {Name: "BeagleV-Fire", HeadSHA: "abc", Status: "in_progress", ExternalID: "run:1:1"}}
