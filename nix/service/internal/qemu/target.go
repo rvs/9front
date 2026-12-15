@@ -31,14 +31,15 @@ type Target struct {
 	Dir  string // where each job's files go; the system's temporary directory if empty
 
 	// What the console must show for the kernel to pass or to fail; a
-	// job's replace them.  The default is the shell's prompt, and a panic.
+	// job's replace them.  The default is the shell's prompt, a terminal's
+	// or a cpu server's, and a panic.
 	Pass, Fail []*regexp.Regexp
 	Timeout    time.Duration // start to verdict; three minutes if zero
 	Linger     time.Duration // reading after the verdict; one second if zero
 }
 
 var (
-	defaultPass = []*regexp.Regexp{regexp.MustCompile(`^(term|cpu)?% $`)}
+	defaultPass = []*regexp.Regexp{regexp.MustCompile(`^\S*[%#] $`)}
 	defaultFail = []*regexp.Regexp{regexp.MustCompile(`panic: `)}
 )
 

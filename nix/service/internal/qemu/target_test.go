@@ -302,3 +302,12 @@ func (s *syncWriter) Write(b []byte) (int, error) {
 	defer s.mu.Unlock()
 	return s.w.Write(b)
 }
+
+func TestDefaultPassIsAPrompt(t *testing.T) {
+	for line, want := range map[string]bool{"% ": true, "term% ": true, "cpu% ": true, "9# ": true,
+		"%": false, "echo % ": false, "init: starting /bin/rc": false} {
+		if got := defaultPass[0].MatchString(line); got != want {
+			t.Errorf("%q: %v", line, got)
+		}
+	}
+}
