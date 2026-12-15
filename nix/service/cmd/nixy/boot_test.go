@@ -77,13 +77,17 @@ func fakeCard(t *testing.T) (dir, console string) {
 	return dir, "/dev/pts/" + strconv.Itoa(int(n))
 }
 
-func TestBootRunsTheChecksOfTheBuiltinCard(t *testing.T) {
+func TestBootRunsTheChecksOfTheConfiguredCard(t *testing.T) {
 	dir, console := fakeCard(t)
 	out := filepath.Join(dir, "out")
 	raw := filepath.Join(dir, "raw")
-	err := runBoot([]string{"-config", filepath.Join(dir, "none.json"), "-target", "etsoc1",
-		"-set", "host=root@card", "-set", "ssh=" + filepath.Join(dir, "ssh"), "-set", "console=" + console,
-		"-set", "sp=", "-set", "firmware=" + filepath.Join(dir, "fw"), "-set", "dtb=" + filepath.Join(dir, "dtb"),
+	// the configuration's target, the default of -target
+	cfg := filepath.Join(dir, "labs.json")
+	if err := os.WriteFile(cfg, []byte(`{"target": "et", "targets": {"et": {"style": "etsoc1", "host": "root@card", "console": "`+console+`", "lock": ""}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := runBoot([]string{"-config", cfg,
+		"-set", "ssh=" + filepath.Join(dir, "ssh"), "-set", "firmware=" + filepath.Join(dir, "fw"), "-set", "dtb=" + filepath.Join(dir, "dtb"),
 		"-set", `busy=["no-workload-` + strconv.Itoa(os.Getpid()) + `"]`, "-set", "type_delay=1us",
 		"-set", "timeout=10s", "-set", "out=" + out,
 		"-check", "basic", "-raw", raw, filepath.Join(dir, "fw")})
@@ -95,5 +99,31 @@ func TestBootRunsTheChecksOfTheBuiltinCard(t *testing.T) {
 		if !strings.Contains(string(b), "bootargs is") || !strings.Contains(string(b), "[check boot: PASS]") {
 			t.Errorf("%s: %q", f, b)
 		}
+	}
+}
+
+func TestBootWantsATarget(t *testing.T) {
+	err := runBoot([]string{"-config", filepath.Join(t.TempDir(), "none.json"), "k"})
+	if err == nil || !strings.Contains(err.Error(), "-target") {
+		t.Errorf("err = %v", err)
+	}
+}
+
+func TestConfigPathIsTheUsersThenTheHosts(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	if p := configPath(); p != "/etc/nixy/labs.json" {
+		t.Errorf("without the user's: %s", p)
+	}
+	mine := filepath.Join(home, ".config", "nixy", "labs.json")
+	if err := os.MkdirAll(filepath.Dir(mine), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mine, []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if p := configPath(); p != mine {
+		t.Errorf("with the user's: %s", p)
 	}
 }

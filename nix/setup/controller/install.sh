@@ -39,7 +39,12 @@ chmod 0640 /etc/nixy/agent_ed25519
 echo "$hostkey" >/etc/nixy/agent_known_hosts
 chmod 0644 /etc/nixy/agent_known_hosts
 
-[ -e /etc/nixy/config.json ] || install -m 0640 -g nixy config.example.json /etc/nixy/config.json
+# /etc/nixy/labs.json is the lab's own to write (see "Configuration" in
+# nix/README.md), readable by the group nixy.
+[ -e /etc/nixy/labs.json ] ||
+	echo "install.sh: write /etc/nixy/labs.json (mode 0640, group nixy) before starting nixy" >&2
+[ ! -e /etc/nixy/config.json ] ||
+	echo "install.sh: /etc/nixy/config.json is no longer read: move it into /etc/nixy/labs.json" >&2
 install -m 0644 nixy.service /etc/systemd/system/nixy.service
 systemctl daemon-reload
 echo "controller setup done; the agent's install.sh wants:"

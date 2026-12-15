@@ -96,9 +96,10 @@ is nothing to test, the lab says so in a reply.
   - `nixy plan`: lists what the controller would queue now; changes
     nothing.
   - `nixy agent`: the agent; `nixy remote` is its ssh command.
-  - `nixy boot kernel`: boots a local kernel and prints the console;
-    on the controller it goes through the agent.  On aifoundry1 stop
-    `nixy-agent` first, since both use the board.
+  - `nixy boot kernel`: boots a local kernel on the configuration's
+    `target` and prints the console; on the controller that is the
+    agent's board.  On aifoundry1 stop `nixy-agent` first, since both
+    use the board.
   - `nixy boot -target NAME kernel` and `nixy boot -list`: the same on
     another machine of the configuration, a QEMU, an ET-SoC-1 card or
     another U-Boot board (see `BOOT.md`).
@@ -116,10 +117,10 @@ is nothing to test, the lab says so in a reply.
   - `nixy build [-C dir] ARCH amd64.tar.gz`: builds an architecture's
     userland and kernels in an amd64 QEMU guest, as `kernel.yml` does
     (see "QEMU").
-  - `nixy boot -target etsoc1 -set firmware=fw_jump.bin [-check et]
+  - `nixy boot -target et -set firmware=fw_jump.bin [-check et]
     kernel [check ...]`: boots 9maxion on an ET-SoC-1 card's Maxion
     cores and runs a profile's checks at its console (see below).
-  - `nixy boot -target etsoc1 -bench out.json ...` and `nixy boot
+  - `nixy boot -target et -bench out.json ...` and `nixy boot
     -userland ... -bench out.json kernel`: benchmarks on the Maxion and
     the BeagleV-Fire;
     `bench -compare a.json b.json` (`cmd/bench`) compares them (see
@@ -147,10 +148,60 @@ the binary as `/usr/local/bin/nixy` on aifoundry1.  `go build
 ./cmd/bench` makes the other, which is not installed there: it runs
 where the results are.
 
-An agent's `/etc/nixy/config.json` from before the CI packed the
-root names a `userland_source`, now an unknown setting that stops the
-agent: remove it.  The host's `install.sh` removes the file when that is
-all it holds.
+## Configuration
+
+Everything that is a lab's and not nixy's, its hosts, serial ports,
+power units, addresses and the board that its check runs are for, is in
+one file that no installer writes: `~/.config/nixy/labs.json` if there is
+one, else `/etc/nixy/labs.json`; `-config` names another.  Its machines
+are `targets`, of the styles of `BOOT.md`, and `target` names the one
+that the service or the agent uses and that `nixy boot` boots by default.
+The keys and their defaults are in `service/internal/config`
+(`config.go`, the file's; `lab.go`, a board's) and in the styles of
+`service/internal/target`; `nixy boot -target NAME -set help` lists a
+target's.
+
+The agent's names its board:
+
+    {
+      "target": "bvf",
+      "targets": {
+        "bvf": {"style": "uboot", "serial": "/dev/serial/by-id/usb-FTDI-...",
+                "board_host": "nixy@BOARD", "power_unit": "bvf-power@%s.service",
+                "userland_boot_args": "console=0 nobootprompt=tcp fs=HOST auth=HOST user=glenda service=terminal"}
+      }
+    }
+
+The controller's has the GitHub side, and the agent as its target:
+
+    {
+      "repo": "OWNER/9front",
+      "app_id": "...",
+      "installation_id": 1,
+      "kernel": "riscv64/9bvf",
+      "check_name": "BeagleV-Fire",
+      "artifact_prefix": "root-riscv64-",
+      "tarball": "root-riscv64.tar.gz",
+      "userland": true,
+      "target": "lab",
+      "targets": {
+        "lab": {"style": "agent", "host": "nixy@AGENT",
+                "proxy": "/usr/local/bin/tailcat --key=client-default %h 22"}
+      }
+    }
+
+`repo`, `app_id`, `kernel`, `check_name`, `artifact_prefix`, `tarball`
+and `target` are required of the service; `userland` needs a target that
+boots a root, an agent.  The service holds `state_dir/serve.lock`, and
+the lock of its target if it has one; the agent holds its board's
+(`lock-NAME`, or the stanza's `lock`).
+
+A host set up before the configuration was `labs.json` has
+`/etc/nixy/config.json`, whose board keys were the file's own and whose
+board's serial port, host, power unit and userland command line, the
+check name, artifact prefix and tarball were defaults in the code: move
+them into a stanza and into `labs.json` as above, and remove the old
+file.
 
 ## How it is built
 
@@ -304,15 +355,12 @@ to fail, they fail at `BATCH-FAIL`.
 
 `internal/etsoc1` boots 9maxion on the Maxion cores of an Esperanto
 ET-SoC-1 PCIe card and tests it, from the machine its UARTs are
-plugged into (the Maxion's console, `/dev/ttyUSB3`, and the service
-processor's, `/dev/ttyUSB1`, which is only logged).  `nixy boot` has
-the card as the built-in target `etsoc1`, with those UARTs and the
-card's host `root@esperanto-soc5`; a stanza of the configuration
-called `etsoc1` replaces it, and one of another name is another card
-(see `BOOT.md`):
+plugged into (the Maxion's console and the service processor's, which
+is only logged).  The card is a stanza of style `etsoc1` in the
+configuration, with its host and those UARTs (see `BOOT.md`):
 
-    nixy boot -target etsoc1 -set firmware=fw_jump.bin -check basic riscv64/9maxion
-    nixy boot -target etsoc1 -set firmware=fw_jump.bin -check et riscv64/9maxion
+    nixy boot -target et -set firmware=fw_jump.bin -check basic riscv64/9maxion
+    nixy boot -target et -set firmware=fw_jump.bin -check et riscv64/9maxion
 
 It generates the device tree (the GiB at 0x8600000000, or with `-set
 all=true` all 32 GiB but the firmware's; `-set harts=N`, `-bootargs`)
@@ -327,7 +375,7 @@ those named after the kernel or all of them.  `basic` is one check,
 `boot`: OpenSBI starts the kernel, bootrc prompts and `!rc` starts the
 shell.  It assumes nothing of the kernel, so any 9front kernel for the
 card can pass it.  The `et` profile is what the Maxion port must do
-(`nixy boot -target etsoc1 -check et -list`): the boot (Sv48, the
+(`nixy boot -target et -check et -list`): the boot (Sv48, the
 kernel at 0x8600000000, 1000 MHz cores, every hart online) and harts,
 `cputype` on each hart, the device tree, the clock, memory, `regs` (a
 process's sstatus stays the kernel's), a long typed line, `smp`,
@@ -339,7 +387,7 @@ Without `-check`, the boot is judged by its markers, bootrc's prompt,
 as on any target, and `-i` gives the console to the terminal.  Typing
 is one byte every `type_delay` (30 ms): the polled console loses
 faster input.  At the end the Maxion is stopped (`-set keep=true`
-leaves 9front running).  Logs go to `etsoc1.out/` (`out`):
+leaves 9front running).  Logs go to `state_dir/NAME/` (`out`):
 `console.log`, `sp.log`, `et-maxion.log` and the `maxion.dts` booted.
 `-set guard=cmd` runs a local check before touching the card.  The
 built-in target has no lock; a stanza's has one, as for any card.
@@ -374,7 +422,7 @@ The run writes the results as JSON and prints them: seconds, the
 host's seconds, the rate (work of all copies per second) and, on all
 harts, the scaling (how many harts' worth of work got done):
 
-    nixy boot -target etsoc1 -set firmware=fw_jump.bin -bench maxion.json riscv64/9maxion
+    nixy boot -target et -set firmware=fw_jump.bin -bench maxion.json riscv64/9maxion
     nixy boot -userland root-riscv64.tar.gz -bench bvf.json 9bvf
     bench -compare maxion.json bvf.json
 
@@ -405,14 +453,13 @@ repository permissions:
 Install it on the repository only, generate a private key, and give
 it to the controller's `install.sh`.  Then, on the controller:
 
-    vi /etc/nixy/config.json     # app_id, kernel
+    vi /etc/nixy/labs.json     # see "Configuration"
     sudo -u nixy -H nixy plan  # check credentials and the plan
     systemctl enable --now nixy
     journalctl -fu nixy
 
-`config.json` needs `repo`, `app_id` (the client ID or the app ID) and
-`kernel` (the kernel's path in the tarball, e.g. `riscv64/9bvf`), and
-`agent` and `agent_proxy` to reach the agent; see
+`labs.json` needs the keys of "Configuration": `app_id` is the client
+ID or the app ID, and `kernel` the kernel's path in the tarball.  See
 `service/internal/config/config.go` for the other settings and their
 defaults.  To make the check required, add `BeagleV-Fire` to the branch
 protection rules once it has reported.
@@ -423,8 +470,9 @@ protection rules once it has reported.
 artifact holds a given kernel, and prints the check runs it receives:
 
     fakegh /tmp/9bvf10 &      # listens on 127.0.0.1:8099
-    # config.json with "api_url": "http://127.0.0.1:8099", "app_id": "1",
-    # "installation_id": 1, any RSA key as private_key, its own state_dir
+    # dry.json, a labs.json with "api_url": "http://127.0.0.1:8099",
+    # "app_id": "1", "installation_id": 1, any RSA key as private_key,
+    # its own state_dir, and a target
     sudo -u nixy nixy serve -config dry.json
 
 ## Files
@@ -437,9 +485,10 @@ artifact holds a given kernel, and prints the check runs it receives:
   and the board's health.
 - Agent, `/var/lib/nixy/userland/`: `roots/<job>` and the served
   `root` link.
-- Where `nixy boot` runs, `/var/lib/nixy/lock`: held while a boot or the
-  service uses the board; `lock-NAME` for another target that is hardware,
-  and `NAME/`, the logs of the last boot of an ET-SoC-1 target.
+- Controller, `/var/lib/nixy/serve.lock`: held while the service runs.
+- Where `nixy boot` or the agent runs, `/var/lib/nixy/lock-NAME`: held
+  while a boot or the agent uses a target that is hardware, and
+  `NAME/`, the logs of the last boot of an ET-SoC-1 target.
 - On the board, `/boot/firmware/bvf/`: the staged kernel, the device tree
   and the one-shot `ci.scr`; `/boot/firmware/boot.scr.stock` is the
   original boot script.

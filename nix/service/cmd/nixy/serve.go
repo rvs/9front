@@ -27,14 +27,6 @@ var limits = kernelimg.Limits{
 	MaxEntries: 200000,
 }
 
-func loadService(path string) (*config.Config, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	return config.Parse(b)
-}
-
 func newClient(cfg *config.Config) (*github.Client, error) {
 	pem, err := os.ReadFile(cfg.PrivateKey)
 	if err != nil {
@@ -58,7 +50,7 @@ func policy(cfg *config.Config) controller.Policy {
 
 func serve(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
-	cfgPath := fs.String("config", "/etc/nixy/config.json", "configuration `file`")
+	cfgPath := fs.String("config", configPath(), "configuration `file`")
 	fs.Parse(args)
 	cfg, err := loadService(*cfgPath)
 	if err != nil {
@@ -69,26 +61,34 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
-	l, err := target.Lock(target.BoardLock(cfg), "board")
+	t, err := target.Find(cfg, cfg.Target, nil, log)
+	if err != nil {
+		return err
+	}
+	if cfg.Userland && !t.Userland {
+		return fmt.Errorf("config: userland: target %s boots no root: an agent's board does", t.Name)
+	}
+	l, err := target.Lock(filepath.Join(cfg.StateDir, "serve.lock"), "the service")
 	if err != nil {
 		return err
 	}
 	defer l.Close()
+	if t.Lock != "" {
+		tl, err := target.Lock(t.Lock, t.Name)
+		if err != nil {
+			return err
+		}
+		defer tl.Close()
+	}
 	st, err := state.Load(filepath.Join(cfg.StateDir, "state.json"))
 	if err != nil {
 		return err
 	}
-	var b boardexec.Board
-	if cfg.Agent != "" {
-		b = target.Agent(cfg, log)
-	} else {
-		lb, closeBoard, err := target.Board(cfg, false)
-		if err != nil {
-			return err
-		}
-		defer closeBoard()
-		b = lb
+	b, closeBoard, err := t.Open(false)
+	if err != nil {
+		return err
 	}
+	defer closeBoard()
 
 	x := &boardexec.Executor{Board: b, Tarball: cfg.Tarball, Kernel: cfg.Kernel, Limits: limits,
 		Userland: cfg.Userland, LogDir: filepath.Join(cfg.StateDir, "logs"), Log: log}
@@ -101,7 +101,7 @@ func serve(args []string) error {
 		Interval: cfg.PollInterval.D(), BrokenDelay: 15 * time.Minute, Keep: 30 * 24 * time.Hour}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	log.Info("config", "agent", cfg.Agent, "repo", cfg.Repo, "workflow", cfg.Workflow, "kernel", cfg.Kernel, "check", cfg.CheckName, "userland", cfg.Userland)
+	log.Info("config", "target", t.Name, "style", t.Style, "repo", cfg.Repo, "workflow", cfg.Workflow, "kernel", cfg.Kernel, "check", cfg.CheckName, "userland", cfg.Userland)
 	err = s.Run(ctx)
 	if ctx.Err() != nil {
 		return nil
@@ -112,7 +112,7 @@ func serve(args []string) error {
 // plan shows what the service would queue now, changing nothing.
 func plan(args []string) error {
 	fs := flag.NewFlagSet("plan", flag.ExitOnError)
-	cfgPath := fs.String("config", "/etc/nixy/config.json", "configuration `file`")
+	cfgPath := fs.String("config", configPath(), "configuration `file`")
 	fs.Parse(args)
 	cfg, err := loadService(*cfgPath)
 	if err != nil {

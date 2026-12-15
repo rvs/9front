@@ -7,12 +7,12 @@
 //
 //	"targets": {
 //		"vm": {"style": "qemu", "arch": "riscv64", "root": "/srv/root-riscv64.tar.gz"},
-//		"et": {"style": "etsoc1", "host": "root@esperanto-soc5", "console": "/dev/ttyUSB3", "firmware": "/srv/fw_jump.bin"}
+//		"et": {"style": "etsoc1", "host": "root@card-host", "console": "/dev/ttyUSB3", "firmware": "/srv/fw_jump.bin"},
+//		"board": {"style": "agent", "host": "nixy@lab-host"}
 //	}
 //
-// The board that the file's own keys describe is the target bvf, which
-// every configuration has.  To boot another kind of machine, write its
-// style (a boot.Machine) and add it to Styles.
+// Only the qemu targets are built in.  To boot another kind of machine,
+// write its style (a boot.Machine) and add it to Styles.
 package target
 
 import (
@@ -51,7 +51,7 @@ type Style struct {
 
 // Styles are the ways of booting that nixy knows, by name.
 func Styles() []Style {
-	return []Style{etStyle, qemuStyle, uboot}
+	return []Style{agentStyle, etStyle, qemuStyle, uboot}
 }
 
 func style(name string) (Style, bool) {
@@ -101,6 +101,8 @@ type Target struct {
 	Lock string
 
 	open func(typed bool) (boot.Runner, func(), error)
+	log  *slog.Logger
+	lab  *config.Lab // the board of a uboot target
 }
 
 // Open takes the machine in hand, ports and all, and returns what boots
@@ -128,14 +130,10 @@ type Info struct {
 	Doc   string
 }
 
-// List returns the targets of the configuration, the board first and the
-// others by name, then the built-in ones that it does not replace.
+// List returns the targets of the configuration by name, then the
+// built-in ones that it does not replace.
 func List(cfg *config.Config) []Info {
-	u, _ := style("uboot")
-	l := []Info{{Name: config.Board, Style: u.Name, Doc: u.Doc}}
-	if cfg.Agent != "" {
-		l[0].Doc = "the lab's board, through the agent " + cfg.Agent
-	}
+	var l []Info
 	st := cfg.Stanzas()
 	names := make([]string, 0, len(st))
 	for n := range st {
@@ -155,18 +153,13 @@ func List(cfg *config.Config) []Info {
 			l = append(l, Info{Name: "qemu-" + a, Style: qemuStyle.Name, Doc: "QEMU of " + a + ", booting the checkout nixy runs in"})
 		}
 	}
-	if _, ok := st[etBuiltin]; !ok {
-		l = append(l, Info{Name: etBuiltin, Style: etStyle.Name, Doc: "the ET-SoC-1 card of " + etHost + ", its UARTs here; needs -set firmware=fw_jump.bin"})
-	}
 	return l
 }
 
 // Find returns the target called name, without opening it.  The keys
 // of set replace those of its stanza; their values are text, as typed.
+// log, if not nil, gets what the machine logs.
 func Find(cfg *config.Config, name string, set map[string]string, log *slog.Logger) (*Target, error) {
-	if name == config.Board {
-		return findBoard(cfg, values(cfg.LabKeys(), set), log)
-	}
 	s, st, err := stanza(cfg, name)
 	if err != nil {
 		return nil, err
@@ -184,19 +177,13 @@ func Find(cfg *config.Config, name string, set map[string]string, log *slog.Logg
 	if err != nil {
 		return nil, err
 	}
-	t.Name, t.Style, t.Lock = name, st.Name, lock
+	t.Name, t.Style, t.Lock, t.log = name, st.Name, lock, log
 	return t, nil
 }
 
 // Keys are the keys of the target called name, with their values in its
 // stanza, for a person to read.
 func Keys(cfg *config.Config, name string) ([]config.Key, error) {
-	if name == config.Board {
-		if cfg.Agent != "" {
-			return nil, fmt.Errorf("the board is the agent %s's: its keys are in the agent's config", cfg.Agent)
-		}
-		return cfg.LabKeys(), nil
-	}
 	s, st, err := stanza(cfg, name)
 	if err != nil {
 		return nil, err
@@ -280,8 +267,7 @@ var reLock = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 
 // lockOf takes the "lock" key out of the stanza's keys and returns the
 // path of the lock file: the key names a file of the state directory,
-// so that stanzas of one machine can share one lock; "lock" is the
-// board's own.  Unless it is given, a machine that is shared hardware
+// so that stanzas of one machine can share one lock.  Unless it is given, a machine that is shared hardware
 // has a lock of its own name and the others have none.
 func lockOf(cfg *config.Config, name string, params map[string]json.RawMessage, shared bool) (string, error) {
 	file := ""
@@ -298,11 +284,6 @@ func lockOf(cfg *config.Config, name string, params map[string]json.RawMessage, 
 		return "", nil
 	}
 	return filepath.Join(cfg.StateDir, file), nil
-}
-
-// BoardLock is the lock of the lab's board.
-func BoardLock(cfg *config.Config) string {
-	return filepath.Join(cfg.StateDir, "lock")
 }
 
 // Lock takes the lock file, for as long as the file is open: the lock

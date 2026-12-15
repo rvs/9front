@@ -97,9 +97,6 @@ func builtin(name string) (config.Stanza, bool) {
 			return config.Stanza{Style: qemuStyle.Name, Params: params}, true
 		}
 	}
-	if name == etBuiltin {
-		return etsoc1Builtin(), true
-	}
 	return config.Stanza{}, false
 }
 

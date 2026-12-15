@@ -47,14 +47,13 @@ install -d -o nixy -g nixy -m 0755 /var/lib/nixy/userland /var/lib/nixy/userland
 install -m 0644 nixy-9p.socket /etc/systemd/system/nixy-9p.socket
 install -m 0644 nixy-9p.service /etc/systemd/system/nixy-9p.service
 
-# the agent; it needs no config.json, which is the host's own to write.
-# An unchanged one of an earlier version names a source of commits, a
-# setting that no longer exists, and goes.
+# the agent; it reads /etc/nixy/labs.json, the lab's own to write (see
+# "Configuration" in nix/README.md): its target is the board.
 rm -f /etc/systemd/system/bvf-lab.service /etc/nixy/config.example.json
-if [ -e /etc/nixy/config.json ] &&
-    [ "$(tr -d ' \t\n' </etc/nixy/config.json)" = '{"userland_source":"https://github.com/aifoundry-org/9front"}' ]; then
-	rm /etc/nixy/config.json
-fi
+[ -e /etc/nixy/labs.json ] ||
+	echo "install.sh: write /etc/nixy/labs.json before starting nixy-agent" >&2
+[ ! -e /etc/nixy/config.json ] ||
+	echo "install.sh: /etc/nixy/config.json is no longer read: move it into /etc/nixy/labs.json" >&2
 install -m 0644 nixy-agent.service /etc/systemd/system/nixy-agent.service
 systemctl daemon-reload
 systemctl enable --now nixy-9p.socket

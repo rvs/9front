@@ -50,19 +50,19 @@ but it would put the App's key on the host that runs a pull request's
 root.  Revisit if the key goes away, or when it is known who has access
 to the lab host and what else runs there.
 
-### Targets other than the board go as far as `nixy boot`
+### One target for each service and agent
 
-`nixy boot -target` boots the QEMU, the ET-SoC-1 and further U-Boot boards
-(`BOOT.md`), and nothing else uses them: the controller and the agent
-serve the one board that the configuration's own keys describe.  What
-each would take:
+`nixy boot -target` boots any target of the configuration (`BOOT.md`);
+the controller and the agent each use one, the configuration's
+`target`: an `agent` stanza for the controller (or any target that this
+host boots: `boot.Runs` makes a `Runner` of a `Machine`), a `uboot`
+board for the agent.  What more would take:
 
 - **The service and the agent for a second machine.**  A check run for
   the card or for a second board needs the agent to name the target a job
   is for and to hold its lock, and the controller a check name and a
   state for each: a change of the protocol between them
-  (`internal/agent`), which is the owner's to ask for.  `boot.Runs` makes
-  a `Runner` of a `Machine` already, so `boardexec` would take one.
+  (`internal/agent`), which is the owner's to ask for.
 - **Userland and scripts beyond the board.**  `-userland` boots QEMU on the
   root and judges by the prompt; the board's agent also serves the root
   over 9P and runs a hook that prints `NIXY-TESTS-PASS`.  A script
@@ -74,8 +74,7 @@ each would take:
 - **Stanzas of `uboot` share nothing.**  Each is a whole board: its own
   staging account, ssh key, known hosts, power unit and serial port.  Two
   boards on one host want two units of `bvf-power@.service` and two
-  accounts.  Nothing checks that two stanzas, or a stanza and the file's
-  board, are not one board: only the locks keep them apart, and the lock
+  accounts.  Nothing checks that two stanzas are not one board: only the locks keep them apart, and the lock
   of each is its own unless the stanza names one that it shares (the
   serial port of a board is not opened exclusively).
 - **`-list` does not look inside the stanzas.**  The shape is checked

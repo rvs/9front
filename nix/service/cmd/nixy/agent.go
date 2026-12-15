@@ -29,7 +29,7 @@ func journal() *slog.Logger {
 // runAgent runs spooled jobs on the board.
 func runAgent(args []string) error {
 	fs := flag.NewFlagSet("agent", flag.ExitOnError)
-	cfgPath := fs.String("config", "/etc/nixy/config.json", "configuration `file`")
+	cfgPath := fs.String("config", configPath(), "configuration `file`")
 	fs.Parse(args)
 	cfg, err := loadLocal(*cfgPath)
 	if err != nil {
@@ -38,33 +38,46 @@ func runAgent(args []string) error {
 	if err := os.MkdirAll(cfg.SpoolDir, 0750); err != nil {
 		return err
 	}
-	l, err := target.Lock(target.BoardLock(cfg), "board")
+	if cfg.Target == "" {
+		return fmt.Errorf("config: target is required: the board that the agent boots")
+	}
+	lab, lock, err := target.Lab(cfg, cfg.Target)
 	if err != nil {
 		return err
 	}
-	defer l.Close()
-	b, closeBoard, err := target.Board(cfg, false)
+	if lock != "" {
+		l, err := target.Lock(lock, cfg.Target)
+		if err != nil {
+			return err
+		}
+		defer l.Close()
+	}
+	b, closeBoard, err := target.Board(lab, false)
 	if err != nil {
 		return err
 	}
 	defer closeBoard()
 	log := journal()
 	a := &agent.Agent{
-		Spool: &agent.Spool{Dir: cfg.SpoolDir}, Board: b, Check: target.BoardSSH(cfg).Check,
+		Spool: &agent.Spool{Dir: cfg.SpoolDir}, Board: b, Check: target.BoardSSH(lab).Check,
 		Poll: 2 * time.Second, BrokenDelay: 15 * time.Minute, Keep: 7 * 24 * time.Hour,
 		Now: time.Now, Log: log,
 	}
 	if _, err := agent.Hook("0000000000000000", cfg.UserlandTest); err != nil {
 		return fmt.Errorf("config: userland_test: %w", err)
 	}
-	d := cfg.UserlandDir
-	a.Userland = &agent.Userland{
-		Roots:    &agent.TarRoots{Dir: filepath.Join(d, "roots"), Link: filepath.Join(d, "root"), Test: cfg.UserlandTest},
-		BootArgs: cfg.UserlandBootArgs, Fail: cfg.UserlandFailures(), Timeout: cfg.UserlandTimeout.D(),
+	// Without the command line that mounts the served root, the
+	// agent runs kernel-only jobs only.
+	if lab.UserlandArgs != "" {
+		d := cfg.UserlandDir
+		a.Userland = &agent.Userland{
+			Roots:    &agent.TarRoots{Dir: filepath.Join(d, "roots"), Link: filepath.Join(d, "root"), Test: cfg.UserlandTest},
+			BootArgs: lab.UserlandArgs, Fail: cfg.UserlandFailures(), Timeout: cfg.UserlandTimeout.D(),
+		}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	log.Info("agent", "spool", cfg.SpoolDir)
+	log.Info("agent", "target", cfg.Target, "spool", cfg.SpoolDir, "userland", a.Userland != nil)
 	err = a.Run(ctx)
 	if ctx.Err() != nil {
 		return nil
@@ -75,7 +88,7 @@ func runAgent(args []string) error {
 // remote is the forced command of the controller's key.
 func remote(args []string) error {
 	fs := flag.NewFlagSet("remote", flag.ExitOnError)
-	cfgPath := fs.String("config", "/etc/nixy/config.json", "configuration `file`")
+	cfgPath := fs.String("config", configPath(), "configuration `file`")
 	fs.Parse(args)
 	cfg, err := loadLocal(*cfgPath)
 	if err != nil {

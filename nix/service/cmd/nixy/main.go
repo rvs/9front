@@ -13,25 +13,24 @@
 //	nixy build [-C dir] [-idle d] arch amd64.tar.gz
 //
 // boot boots a kernel on a target and prints its console and the
-// verdict.  The default target, bvf, is the lab's BeagleV-Fire, which
-// the configuration's own keys describe; the others are in its
-// "targets", each of a style of boot, such as qemu or etsoc1, and
-// -list shows them (see package target).
+// verdict.  The targets are those of the configuration, each of a style
+// of boot, such as uboot, agent, qemu or etsoc1, and -list shows them
+// (see package target); its "target" is the default.  The
+// configuration is ~/.config/nixy/labs.json if there is one, else
+// /etc/nixy/labs.json.
 //
 // serve and plan run on the controller, which holds the GitHub App's
 // key; agent runs next to the board and remote is the forced command
-// through which the controller reaches it.  With agent set in the
-// configuration, boot and serve use the board through the agent.  9p
-// serves the board's root.
+// through which the controller reaches it.  Both serve and agent use
+// the configuration's target: an agent target, for the controller, and
+// the agent's uboot board.  9p serves the board's root.
 //
 // build rebuilds an architecture's userland and kernels in an amd64
 // QEMU guest booted on a checkout, and packs them as arch.tar.gz, the
 // tarball that kernel.yml uploads.
 //
-// The module's other programs, in cmd, are etsoc1, which boots
-// 9maxion on an ET-SoC-1 card's Maxion cores and tests it there, and
-// bench, which compares the results of the benchmarks that etsoc1
-// -bench and nixy boot -bench run.
+// The module's other program, in cmd, is bench, which compares the
+// results of the benchmarks that nixy boot -bench runs.
 package main
 
 import (

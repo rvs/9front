@@ -24,8 +24,8 @@ import (
 // runBoot runs one local kernel on a target, without GitHub.
 func runBoot(args []string) error {
 	fs := flag.NewFlagSet("boot", flag.ExitOnError)
-	cfgPath := fs.String("config", "/etc/nixy/config.json", "configuration `file`")
-	name := fs.String("target", config.Board, "boot on `target`, one of those that -list shows")
+	cfgPath := fs.String("config", configPath(), "configuration `file`")
+	name := fs.String("target", "", "boot on `target`, one of those that -list shows; the configuration's target")
 	list := fs.Bool("list", false, "list the targets of the configuration and their styles of boot, or with -check the profile's checks, and exit")
 	profile := fs.String("check", "", "run the checks of `profile` at the console, those named after the kernel or all, instead of judging it by markers; -list shows them")
 	rawPath := fs.String("raw", "", "write the job's console bytes to `file`")
@@ -64,6 +64,11 @@ func runBoot(args []string) error {
 	if *list && *profile == "" {
 		printList(os.Stdout, target.List(cfg))
 		return nil
+	}
+	if *name == "" {
+		if *name = cfg.Target; *name == "" {
+			return fmt.Errorf("no -target, and %s names no target", *cfgPath)
+		}
 	}
 	if help {
 		keys, err := target.Keys(cfg, *name)
@@ -293,16 +298,6 @@ func printKeys(w io.Writer, keys []config.Key) {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", k.Name, k.Type, v, k.Doc)
 	}
 	tw.Flush()
-}
-
-func loadLocal(path string) (*config.Config, error) {
-	b, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		b = []byte("{}")
-	} else if err != nil {
-		return nil, err
-	}
-	return config.ParseLocal(b)
 }
 
 func nonce() string {

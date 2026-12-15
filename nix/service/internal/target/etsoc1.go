@@ -35,21 +35,6 @@ type etKeys struct {
 	Linger    config.Duration `json:"linger" doc:"how long the console is read after the verdict; 1s"`
 }
 
-// The built-in etsoc1 target is the card of the lab, its UARTs plugged
-// in here: the keys a person would otherwise give, the firmware aside.
-// It has no lock, and keeps its logs in etsoc1.out.
-const (
-	etBuiltin = "etsoc1"
-	etHost    = "root@esperanto-soc5"
-)
-
-func etsoc1Builtin() config.Stanza {
-	return config.Stanza{Style: etStyle.Name, Params: map[string]json.RawMessage{
-		"host": text(etHost), "console": text("/dev/ttyUSB3"), "sp": text("/dev/ttyUSB1"),
-		"out": text("etsoc1.out"), "lock": text(""),
-	}}
-}
-
 var etStyle = Style{
 	Name:   "etsoc1",
 	Doc:    "an Esperanto ET-SoC-1 card: the firmware and kernel are loaded by et-maxion over ssh, and the Maxion's UART judged",

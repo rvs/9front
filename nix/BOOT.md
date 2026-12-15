@@ -11,8 +11,8 @@ parameters of one machine; `nixy boot` boots any target by name:
     nixy boot -list
     nixy boot -target vm kernel
     nixy boot -target et -bootargs 'console=0 user=glenda' kernel
-    nixy boot -target etsoc1 -set firmware=fw_jump.bin -check et kernel
-    nixy boot kernel                # the target bvf, the lab's board
+    nixy boot -target et -set firmware=fw_jump.bin -check et kernel
+    nixy boot kernel                # the configuration's target
 
 ## The life of a boot
 
@@ -70,7 +70,11 @@ host: the executor of GitHub's check runs takes a `Runner`.
 | judge         | classifier: HSS, U-Boot, kernel stages | direct: the kernel's first byte         | direct                                |
 | default pass  | `bootargs is`                          | `^% $`, the shell's prompt              | `bootargs is`                         |
 | a job's root  | only through an agent                  | unpacked and mounted over virtio-9p     | none: the kernel has a RAM disk       |
-| lock          | `state_dir/lock`, `lock-NAME`          | none                                    | `state_dir/lock-NAME`                 |
+| lock          | `state_dir/lock-NAME`                  | none                                    | `state_dir/lock-NAME`                 |
+
+A fourth style, `agent`, is a `uboot` board of another host, which the
+nixy agent there boots: the jobs are spooled to it over ssh, and it
+judges them by the board's own keys, in its configuration.
 
 The *judge* is where the styles differ most: a board prints the boot
 ROM's and U-Boot's text before the kernel's, so its classifier follows
@@ -81,20 +85,26 @@ the lab's fault (`console.NewDirect`).
 
 ## Targets in the configuration
 
-The configuration's own keys describe the lab's board, the target
-`bvf`, which every configuration has.  The others are in `targets`, a
-name each, with a `style` and the keys of that style:
+The configuration is one file, `~/.config/nixy/labs.json` if there is
+one, else `/etc/nixy/labs.json`; `-config` names another.  Nothing of a
+lab is in the code: its machines are the file's `targets`, a name each,
+with a `style` and the keys of that style, and `target` names the one
+that `nixy boot` boots unless `-target` says otherwise, and that the
+service and the agent use:
 
     {
+      "target": "bvf",
       "targets": {
         "vm": {"style": "qemu", "arch": "riscv64",
                "root": "/srv/root-riscv64.tar.gz", "mem": "1G", "smp": 2},
-        "et": {"style": "etsoc1", "host": "root@esperanto-soc5",
+        "et": {"style": "etsoc1", "host": "root@card-host",
                "console": "/dev/ttyUSB3", "sp": "/dev/ttyUSB1",
                "firmware": "/srv/fw_jump.bin", "harts": 4},
-        "bvf2": {"style": "uboot", "serial": "/dev/ttyUSB5",
-                 "board_host": "nixy@10.45.0.61",
-                 "power_unit": "bvf2-power@%s.service"}
+        "bvf": {"style": "uboot", "serial": "/dev/serial/by-id/usb-FTDI-...",
+                "board_host": "nixy@board-host",
+                "power_unit": "bvf-power@%s.service",
+                "userland_boot_args": "console=0 nobootprompt=tcp fs=HOST auth=HOST user=glenda service=terminal"},
+        "lab": {"style": "agent", "host": "nixy@lab-host"}
       }
     }
 
@@ -106,12 +116,20 @@ the configuration.
 `uboot`: the keys of a board (`serial`, `baud`, `board_host`, `ssh_key`,
 `known_hosts`, `board_dir`, `dtb`, `power_unit`, `boot_args`, `load_cmd`,
 `kernel_addr`, `fdt_addr`, `off_time`, `job_timeout`, `linger`,
-`linux_timeout`, `recover_tries`, `linux_ready`, `pass`, `fail`), with
-the defaults that the file's own keys have, not their values.  `serial`, `board_host` and `power_unit` are
-required, because they say which board it is; the rest of the file's
-keys (the GitHub App, the agent) are not a stanza's.  A stanza shares
-nothing with the file's board: it has its own staging account, ssh key,
-power unit and serial port.
+`linux_timeout`, `recover_tries`, `linux_ready`, `pass`, `fail`,
+`userland_boot_args`).  `serial`, `board_host` and `power_unit` are
+required, because they say which board it is; the defaults of the others
+are those of a BeagleV-Fire that `setup/board` prepared.
+`userland_boot_args` is the command line of the agent's userland jobs,
+which mounts the root that the host serves; an agent whose board has none
+runs kernel-only jobs only.  Each stanza is a whole board: its own
+staging account, ssh key, power unit and serial port.
+
+`agent`: `host` (required: the ssh destination of the agent's account),
+`key` and `known_hosts` (`/etc/nixy/agent_ed25519`,
+`/etc/nixy/agent_known_hosts`), `proxy` (an ssh `ProxyCommand`) and
+`timeout` (20m, from submission to report).  The board's keys are the
+agent's, in its own configuration.
 
 `qemu`: `arch` (required: `386`, `amd64`, `arm64` or `riscv64`), `root`
 (a directory, used in place, or a `.tar.gz` of one, unpacked for each
@@ -139,17 +157,13 @@ values and what they are for.
 Unless the configuration has stanzas of their names, there are also the
 targets `qemu-386`, `qemu-amd64`, `qemu-arm64` and `qemu-riscv64`, with
 no configuration at all: `qemu` stanzas of only `arch` and `root`, the
-9front checkout that holds the working directory.  And `etsoc1`, the
-lab's card from the machine its UARTs are plugged into: `host`
-`root@esperanto-soc5`, `console` `/dev/ttyUSB3`, `sp` `/dev/ttyUSB1`,
-`out` `etsoc1.out` and no lock; `-set firmware=fw_jump.bin` is the
-key left to give.
+9front checkout that holds the working directory.  They are the only
+targets built in.
 
 Every style takes `lock`, the name of the file in `state_dir` that is
 held while the machine is used.  Boards and cards have one by default
 (`lock-NAME`); stanzas that are one machine, such as two layouts of one
-card, name the same file.  `lock` can name `lock`, the board of the
-file's, too.
+card, name the same file; `"lock": ""` is none.
 
 ## What `nixy boot` does with a target
 
@@ -175,18 +189,17 @@ all of them, at the console in one boot, prints how each went and
 exits 1 if one did not pass; `-raw` gets the console, and `-list`
 lists the profile's checks instead.  A `-set` value is
 the text, for a key that is a string, and otherwise JSON, or a string
-if it is not (`-set smp=2 -set mem=1G -set pass='["ok"]'`); for the
-board of the file, `-set` takes the file's board keys.
+if it is not (`-set smp=2 -set mem=1G -set pass='["ok"]'`).
 
-| flag        | `bvf`, local | `bvf`, through an agent | `uboot` stanza | `qemu` | `etsoc1` |
-|-------------|--------------|-------------------------|----------------|--------|----------|
-| `-bootargs` | yes          | no (the agent's config) | yes            | yes    | yes, unless `dtb` is given |
-| `-userland` | no           | yes                     | no             | yes    | no       |
-| `-bench`    | no           | yes, with `-userland`   | no             | no     | yes, at the console |
-| `-check`    | no           | no                      | no             | no     | yes: `basic`, `et` |
-| `-set`      | yes          | no (the agent's config) | yes            | yes    | yes      |
-| `-i`        | yes          | no                      | yes            | yes    | yes      |
-| no kernel   | no           | no                      | no             | yes    | no       |
+| flag        | `uboot`      | `agent`                 | `qemu` | `etsoc1` |
+|-------------|--------------|-------------------------|--------|----------|
+| `-bootargs` | yes          | no (the agent's config) | yes    | yes, unless `dtb` is given |
+| `-userland` | no           | yes                     | yes    | no       |
+| `-bench`    | no           | yes, with `-userland`   | no     | yes, at the console |
+| `-check`    | no           | no                      | no     | yes: `basic`, `et` |
+| `-set`      | yes          | its own keys only       | yes    | yes      |
+| `-i`        | yes          | no                      | yes    | yes      |
+| no kernel   | no           | no                      | yes    | no       |
 
 `-bench` with `-userland` runs a script in the booted system, which
 needs a hook that only the agent's userland job installs.  On the

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 	"unsafe"
 
 	"nixy/internal/agent"
@@ -51,7 +52,7 @@ func openPTY(t *testing.T) (*os.File, string) {
 	return m, "/dev/pts/" + strconv.Itoa(int(n))
 }
 
-func TestListHasTheBoardFirstAndTheStanzasByName(t *testing.T) {
+func TestListHasTheStanzasByNameThenTheBuiltins(t *testing.T) {
 	cfg := load(t, "", `"vm":{"style":"qemu","arch":"riscv64"},"et":{"style":"etsoc1"},"odd":{"style":"nonesuch"},"qemu-arm64":{"style":"qemu","arch":"arm64"}`)
 	var got []string
 	for _, i := range List(cfg) {
@@ -61,7 +62,7 @@ func TestListHasTheBoardFirstAndTheStanzasByName(t *testing.T) {
 		}
 	}
 	// a stanza replaces a built-in target of its name
-	if want := "bvf:uboot et:etsoc1 odd:nonesuch qemu-arm64:qemu vm:qemu qemu-386:qemu qemu-amd64:qemu qemu-riscv64:qemu etsoc1:etsoc1"; strings.Join(got, " ") != want {
+	if want := "et:etsoc1 odd:nonesuch qemu-arm64:qemu vm:qemu qemu-386:qemu qemu-amd64:qemu qemu-riscv64:qemu"; strings.Join(got, " ") != want {
 		t.Errorf("list %v, want %s", got, want)
 	}
 }
@@ -82,8 +83,8 @@ func TestEveryStyleSaysWhatItIs(t *testing.T) {
 func TestOpenRefusesWhatItDoesNotKnow(t *testing.T) {
 	cfg := load(t, "", `"vm":{"style":"qemu","arch":"riscv64"},"odd":{"style":"nonesuch"}`)
 	for _, tc := range []struct{ name, want string }{
-		{"nope", `no target "nope", only bvf, odd, vm, qemu-386, qemu-amd64, qemu-arm64, qemu-riscv64`},
-		{"odd", `no style "nonesuch", only etsoc1, qemu, uboot`},
+		{"nope", `no target "nope", only odd, vm, qemu-386, qemu-amd64, qemu-arm64, qemu-riscv64`},
+		{"odd", `no style "nonesuch", only agent, etsoc1, qemu, uboot`},
 	} {
 		if _, err := Find(cfg, tc.name, nil, slog.New(slog.DiscardHandler)); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want mention of %q", tc.name, err, tc.want)
@@ -205,14 +206,14 @@ func TestETSoC1Stanza(t *testing.T) {
 	}
 }
 
-func TestETSoC1BuiltinIsTheLabsCard(t *testing.T) {
+func TestETSoC1Checks(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
-	cfg := load(t, "", "")
-	tg, err := Find(cfg, "etsoc1", map[string]string{"harts": "2"}, log)
+	cfg := load(t, "", `"et":{"style":"etsoc1","host":"root@card","console":"/dev/ttyUSB3"}`)
+	tg, err := Find(cfg, "et", map[string]string{"harts": "2"}, log)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tg.Style != "etsoc1" || tg.Lock != "" || !tg.Typed || tg.Bench == nil {
+	if tg.Style != "etsoc1" || !tg.Typed || tg.Bench == nil {
 		t.Errorf("target %+v", tg)
 	}
 	if _, _, err := tg.Open(false); err == nil || !strings.Contains(err.Error(), "firmware is required") {
@@ -225,16 +226,6 @@ func TestETSoC1BuiltinIsTheLabsCard(t *testing.T) {
 	et, err := tg.Checks("et")
 	if err != nil || !slices.ContainsFunc(et, func(c boot.Check) bool { return c.Name == "smp" }) {
 		t.Errorf("et checks of two harts: %v", err)
-	}
-	keys, err := Keys(cfg, "etsoc1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := map[string]string{"host": `"root@esperanto-soc5"`, "console": `"/dev/ttyUSB3"`, "sp": `"/dev/ttyUSB1"`, "out": `"etsoc1.out"`, "lock": `""`}
-	for _, k := range keys {
-		if w, ok := want[k.Name]; ok && k.Value != w {
-			t.Errorf("%s = %s, want %s", k.Name, k.Value, w)
-		}
 	}
 }
 
@@ -258,7 +249,7 @@ func TestETSoC1WithADeviceTreeTakesNoCommandLine(t *testing.T) {
 func TestUbootStanzaIsABoardOfItsOwn(t *testing.T) {
 	_, pts := openPTY(t)
 	log := slog.New(slog.DiscardHandler)
-	cfg := load(t, "", `"bvf2":{"style":"uboot","serial":"`+pts+`","board_host":"lab@10.45.0.61","power_unit":"bvf2-power@%s.service"}`)
+	cfg := load(t, "", `"bvf2":{"style":"uboot","serial":"`+pts+`","board_host":"lab@h2","power_unit":"bvf2-power@%s.service"}`)
 	tg, err := Find(cfg, "bvf2", nil, log)
 	if err != nil {
 		t.Fatal(err)
@@ -274,8 +265,8 @@ func TestUbootStanzaIsABoardOfItsOwn(t *testing.T) {
 		t.Errorf("runner is a %T", runner)
 	}
 	closeIt()
-	// the board of the file is not the stanza's
-	if _, err := Find(load(t, "", `"bvf2":{"style":"uboot"}`), "bvf2", nil, log); err == nil || !strings.Contains(err.Error(), "which board") {
+	// a board has no default serial port, host or power
+	if _, err := Find(load(t, "", `"bvf2":{"style":"uboot"}`), "bvf2", nil, log); err == nil || !strings.Contains(err.Error(), "is required") {
 		t.Errorf("a stanza that does not say which board it is: err = %v", err)
 	}
 	// finding a machine does not touch it, opening it does
@@ -288,42 +279,57 @@ func TestUbootStanzaIsABoardOfItsOwn(t *testing.T) {
 	}
 }
 
-func TestTheBoardOfTheFile(t *testing.T) {
-	_, pts := openPTY(t)
-	log := slog.New(slog.DiscardHandler)
-	cfg := load(t, `"serial":"`+pts+`"`, ``)
-	tg, err := Find(cfg, config.Board, nil, log)
+func TestLabIsTheBoardOfAUbootTarget(t *testing.T) {
+	cfg := load(t, "", `"b":{"style":"uboot","serial":"/dev/nonesuch","board_host":"lab@h","power_unit":"p@%s.service","userland_boot_args":"console=0 fs=x"}`+
+		`,"vm":{"style":"qemu","arch":"riscv64"}`)
+	lab, lock, err := Lab(cfg, "b")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tg.Name != "bvf" || tg.Style != "uboot" || tg.Userland || tg.Script || !tg.BootArgs || tg.Lock != filepath.Join(cfg.StateDir, "lock") {
-		t.Errorf("target %+v", tg)
+	if lab.Serial != "/dev/nonesuch" || lab.UserlandArgs != "console=0 fs=x" || lock != filepath.Join(cfg.StateDir, "lock-b") {
+		t.Errorf("lab %+v, lock %s", lab, lock)
+	}
+	if _, _, err := Lab(cfg, "vm"); err == nil || !strings.Contains(err.Error(), "style qemu") {
+		t.Errorf("the lab of a qemu target: %v", err)
+	}
+	if _, _, err := Lab(cfg, "nope"); err == nil {
+		t.Errorf("the lab of no target")
+	}
+}
+
+func TestAgentStanza(t *testing.T) {
+	log := slog.New(slog.DiscardHandler)
+	// the jobs are the agent's: it takes a root and a script but not a
+	// command line, and the board is not opened here
+	cfg := load(t, "", `"b":{"style":"agent","host":"nixy@lab","proxy":"nc %h %p"}`)
+	tg, err := Find(cfg, "b", nil, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !tg.Userland || !tg.Script || tg.BootArgs || tg.Typed || tg.Lock != "" {
+		t.Errorf("target through an agent %+v", tg)
 	}
 	runner, closeIt, err := tg.Open(false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := runner.(*board.Board); !ok {
-		t.Errorf("runner is a %T", runner)
-	}
 	closeIt()
-	// through an agent, the jobs are the agent's: it takes a root and a
-	// script but not a command line, and the board is not opened here
-	cfg = load(t, `"serial":"/dev/nonesuch","agent":"nixy@aifoundry1"`, ``)
-	tg, err = Find(cfg, config.Board, nil, log)
-	if err != nil {
-		t.Fatal(err)
+	if c, ok := runner.(*agent.Client); !ok || c.Timeout != 20*time.Minute {
+		t.Errorf("runner is a %T %+v", runner, runner)
 	}
-	if !tg.Userland || !tg.Script || tg.BootArgs || tg.Lock != filepath.Join(cfg.StateDir, "lock") {
-		t.Errorf("target through an agent %+v", tg)
+	if _, _, err := tg.Open(true); err == nil {
+		t.Errorf("typed at an agent's board")
 	}
-	runner, closeIt, err = tg.Open(false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	closeIt()
-	if _, ok := runner.(*agent.Client); !ok {
-		t.Errorf("runner is a %T", runner)
+	for _, tc := range []struct{ stanza, want string }{
+		{`"style":"agent"`, "host is required"},
+		{`"style":"agent","host":"-oProxyCommand=x"`, "host"},
+		{`"style":"agent","host":"nixy@lab","proxy":"a\nb"`, "proxy"},
+		{`"style":"agent","host":"nixy@lab","timeout":"5s"`, "timeout"},
+		{`"style":"agent","host":"nixy@lab","serial":"/dev/x"`, "serial"},
+	} {
+		if _, err := Find(load(t, "", `"b":{`+tc.stanza+`}`), "b", nil, log); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want mention of %q", tc.stanza, err, tc.want)
+		}
 	}
 }
 
@@ -472,11 +478,11 @@ func TestSetReplacesTheStanzasKeys(t *testing.T) {
 }
 
 func TestEveryKeyIsDocumented(t *testing.T) {
-	cfg := load(t, `"serial":"/dev/ttyS9"`, `"et":{"style":"etsoc1","host":"root@card"},"b2":{"style":"uboot","baud":9600}`)
+	cfg := load(t, "", `"et":{"style":"etsoc1","host":"root@card"},"b2":{"style":"uboot","baud":9600},"a":{"style":"agent","host":"nixy@lab"}`)
 	for name, want := range map[string]string{
-		"bvf": `serial="/dev/ttyS9"`,
-		"et":  `host="root@card"`,
-		"b2":  `baud=9600`,
+		"et": `host="root@card"`,
+		"b2": `baud=9600`,
+		"a":  `host="nixy@lab"`,
 	} {
 		keys, err := Keys(cfg, name)
 		if err != nil {
@@ -487,16 +493,13 @@ func TestEveryKeyIsDocumented(t *testing.T) {
 			t.Errorf("%s: keys %s, want %s among them", name, got, want)
 		}
 	}
-	if _, err := Keys(load(t, `"agent":"nixy@lab"`, ``), "bvf"); err == nil {
-		t.Errorf("the keys of an agent's board")
-	}
 }
 
 func TestTheBoardTakesSetAndATypist(t *testing.T) {
 	_, pts := openPTY(t)
 	log := slog.New(slog.DiscardHandler)
-	cfg := load(t, `"serial":"/dev/nonesuch"`, ``)
-	tg, err := Find(cfg, config.Board, map[string]string{"serial": pts, "baud": "9600"}, log)
+	cfg := load(t, "", `"b":{"style":"uboot","serial":"/dev/nonesuch","board_host":"lab@h","power_unit":"p@%s.service"}`)
+	tg, err := Find(cfg, "b", map[string]string{"serial": pts, "baud": "9600"}, log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -508,15 +511,7 @@ func TestTheBoardTakesSetAndATypist(t *testing.T) {
 	if b, ok := runner.(*board.Board); !ok || b.Input == nil {
 		t.Errorf("runner %T, not a board that can be typed at", runner)
 	}
-	if _, err := Find(cfg, config.Board, map[string]string{"agent": "x@y"}, log); err == nil {
+	if _, err := Find(cfg, "b", map[string]string{"host": "x@y"}, log); err == nil {
 		t.Errorf("set a key that is not the board's")
-	}
-	cfg = load(t, `"agent":"nixy@lab"`, ``)
-	if _, err := Find(cfg, config.Board, map[string]string{"baud": "9600"}, log); err == nil {
-		t.Errorf("set a key of an agent's board")
-	}
-	tg, _ = Find(cfg, config.Board, nil, log)
-	if _, _, err := tg.Open(true); err == nil {
-		t.Errorf("typed at an agent's board")
 	}
 }
