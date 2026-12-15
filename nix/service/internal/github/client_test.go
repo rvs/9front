@@ -27,7 +27,7 @@ func checkAPIHeaders(t *testing.T, r *http.Request, auth string) {
 	if got := r.Header.Get("X-GitHub-Api-Version"); got != "2022-11-28" {
 		t.Errorf("%s %s: X-GitHub-Api-Version = %q", r.Method, r.URL.Path, got)
 	}
-	if got := r.Header.Get("User-Agent"); got != "bvflab-test" {
+	if got := r.Header.Get("User-Agent"); got != "nixy-test" {
 		t.Errorf("%s %s: User-Agent = %q", r.Method, r.URL.Path, got)
 	}
 	if auth != "" {
@@ -51,7 +51,7 @@ func newTestClient(t *testing.T, mux http.Handler) (*Client, *httptest.Server) {
 		BaseURL:   srv.URL,
 		Owner:     "o",
 		Repo:      "r",
-		UserAgent: "bvflab-test",
+		UserAgent: "nixy-test",
 		HTTP:      srv.Client(),
 		Auth:      StaticToken(testToken),
 		Now:       func() time.Time { return t0 },
@@ -86,7 +86,7 @@ func TestDefaultUserAgent(t *testing.T) {
 	if _, err := c.GetRun(context.Background(), 7); err != nil {
 		t.Fatal(err)
 	}
-	if ua != "bvflab" {
+	if ua != "nixy" {
 		t.Fatalf("User-Agent = %q", ua)
 	}
 }

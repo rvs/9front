@@ -258,7 +258,7 @@ func TestDownloadArtifactSameHostRedirect(t *testing.T) {
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
-	c := &Client{BaseURL: srv.URL, Owner: "o", Repo: "r", UserAgent: "bvflab-test", Auth: StaticToken(testToken)}
+	c := &Client{BaseURL: srv.URL, Owner: "o", Repo: "r", UserAgent: "nixy-test", Auth: StaticToken(testToken)}
 	var buf bytes.Buffer
 	if _, err := c.DownloadArtifact(context.Background(), 11, &buf, 100); err != nil {
 		t.Fatal(err)

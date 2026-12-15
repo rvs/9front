@@ -206,7 +206,7 @@ func TestListCheckRuns(t *testing.T) {
 			w.Header().Set("Link", fmt.Sprintf(`<%s/repos/o/r/commits/abc/check-runs?page=2>; rel="next"`, srvURL))
 			fmt.Fprint(w, `{"total_count":2,"check_runs":[{"id":1,"name":"bvf boot","head_sha":"abc","status":"completed",
 				"conclusion":"success","external_id":"run-1-1","started_at":"2026-12-02T10:00:00Z","completed_at":"2026-12-02T10:01:00Z",
-				"html_url":"https://github.com/o/r/runs/1","details_url":"https://lab/1","app":{"id":777,"slug":"bvf-lab"},"output":{"title":"ok"}}]}`)
+				"html_url":"https://github.com/o/r/runs/1","details_url":"https://lab/1","app":{"id":777,"slug":"nixy"},"output":{"title":"ok"}}]}`)
 			return
 		}
 		fmt.Fprint(w, `{"total_count":2,"check_runs":[{"id":2,"name":"bvf boot","head_sha":"abc","status":"queued",

@@ -29,7 +29,7 @@ var job = []string{
 	"PolarFire(R) SoC Hart Software Services (HSS) - version 0.99.36",
 	"U-Boot 2022.01-linux4microchip+fpga-2023.02 (May 21 2024)",
 	"Found U-Boot script /boot.scr",
-	"BVF-LAB-JOB n0nce",
+	"NIXY-JOB n0nce",
 	"Bytes transferred = 3711136 (38a0a0 hex)",
 	"## Flattened Device Tree blob at 8a000000",
 	"Starting kernel ...",
@@ -74,7 +74,7 @@ func TestMarkersBeforeKernelStartAreIgnored(t *testing.T) {
 
 func TestWrongNonceIsNotOurJob(t *testing.T) {
 	c := NewClassifier(rules())
-	feed(c, job[0], job[1], "BVF-LAB-JOB stale", "Starting kernel ...", "BVF-SMOKE-PASS")
+	feed(c, job[0], job[1], "NIXY-JOB stale", "Starting kernel ...", "BVF-SMOKE-PASS")
 	if r := c.Finish(); r.Verdict != Infra {
 		t.Fatalf("verdict %v %q", r.Verdict, r.Reason)
 	}
@@ -115,13 +115,13 @@ func TestUBootRefusesKernel(t *testing.T) {
 }
 
 func TestJobScriptFailures(t *testing.T) {
-	for _, l := range []string{"BVF-LAB-LOAD-FAILED", "BVF-LAB-BOOTI-FAILED"} {
+	for _, l := range []string{"NIXY-LOAD-FAILED", "NIXY-BOOTI-FAILED"} {
 		c := NewClassifier(rules())
 		if !feed(c, job[0], job[1], job[3], l) {
 			t.Fatalf("%s: not done", l)
 		}
 		want := Infra
-		if l == "BVF-LAB-BOOTI-FAILED" {
+		if l == "NIXY-BOOTI-FAILED" {
 			want = Fail
 		}
 		if r := c.Result(); r.Verdict != want {
@@ -224,7 +224,7 @@ func TestSplitterCapsLineLength(t *testing.T) {
 
 func TestUserlandStages(t *testing.T) {
 	c := NewClassifier(rules())
-	feed(c, withJob("init: starting /bin/rc", "BVF-LAB-TESTS-START other", "BVF-LAB-TESTS-START n0nce", "smoke: verify ok")...)
+	feed(c, withJob("init: starting /bin/rc", "NIXY-TESTS-START other", "NIXY-TESTS-START n0nce", "smoke: verify ok")...)
 	r := c.Result()
 	if r.Stage != StageTests || r.Verdict != Pending || r.Stamps[StageRoot] != 7*time.Second || r.Stamps[StageTests] != 9*time.Second {
 		t.Fatalf("%+v", r)
@@ -235,7 +235,7 @@ func TestUserlandStages(t *testing.T) {
 
 	// before the kernel neither counts
 	c = NewClassifier(rules())
-	feed(c, "init: starting /bin/rc", "BVF-LAB-TESTS-START n0nce")
+	feed(c, "init: starting /bin/rc", "NIXY-TESTS-START n0nce")
 	if c.Result().Stage != StageNone {
 		t.Fatalf("%+v", c.Result())
 	}
@@ -247,7 +247,7 @@ func TestUserlandTimeouts(t *testing.T) {
 		want  string
 	}{
 		{withJob("init: starting /bin/rc"), "the root was mounted but the tests never started"},
-		{withJob("init: starting /bin/rc", "BVF-LAB-TESTS-START n0nce"), "the tests printed no result before the timeout"},
+		{withJob("init: starting /bin/rc", "NIXY-TESTS-START n0nce"), "the tests printed no result before the timeout"},
 	} {
 		c := NewClassifier(rules())
 		feed(c, tc.lines...)
@@ -261,7 +261,7 @@ func withJob(lines ...string) []string { return append(append([]string(nil), job
 
 func TestDirect(t *testing.T) {
 	var j Judge = NewDirect(rules())
-	if !feed(j.(*Classifier), "OpenSBI v1.7", "Plan 9", "init: starting /bin/rc", "BVF-LAB-TESTS-START n0nce", "BVF-SMOKE-PASS") {
+	if !feed(j.(*Classifier), "OpenSBI v1.7", "Plan 9", "init: starting /bin/rc", "NIXY-TESTS-START n0nce", "BVF-SMOKE-PASS") {
 		t.Fatal("not done")
 	}
 	r := j.Result()

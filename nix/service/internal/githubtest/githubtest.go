@@ -359,7 +359,7 @@ func (s *Server) postComment(w http.ResponseWriter, r *http.Request, issue strin
 	b, _ := io.ReadAll(r.Body)
 	json.Unmarshal(b, &in)
 	n, _ := strconv.Atoi(issue)
-	c := Comment{ID: s.id(), Issue: n, User: "bvf-lab[bot]", Association: "NONE", Body: in.Body, At: time.Now().UTC()}
+	c := Comment{ID: s.id(), Issue: n, User: "nixy[bot]", Association: "NONE", Body: in.Body, At: time.Now().UTC()}
 	s.Posted = append(s.Posted, c)
 	w.WriteHeader(201)
 	s.json(w, map[string]any{"id": c.ID})

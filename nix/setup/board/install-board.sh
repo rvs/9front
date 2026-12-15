@@ -1,5 +1,5 @@
 #!/bin/sh
-# One-time board setup for bvf-lab.  Run on the board as root, from a
+# One-time board setup for nixy.  Run on the board as root, from a
 # directory holding these files and lab.pub, the lab's public key.
 # Idempotent.
 set -eu

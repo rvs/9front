@@ -51,7 +51,7 @@ func TestParsePrivateKey(t *testing.T) {
 		// GitHub hands out PKCS#1; openssl 3 converts to PKCS#8 by default.
 		"pkcs1":                 pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)}),
 		"pkcs8":                 pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pkcs8}),
-		"crlf and leading text": []byte("key for bvf-lab\r\n" + strings.ReplaceAll(string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)})), "\n", "\r\n")),
+		"crlf and leading text": []byte("key for nixy\r\n" + strings.ReplaceAll(string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)})), "\n", "\r\n")),
 	} {
 		got, err := ParsePrivateKey(p)
 		if err != nil {
@@ -252,7 +252,7 @@ func newFakeApp(t *testing.T, clock *fakeClock) (*fakeApp, *AppAuth) {
 		Owner:     "o",
 		Repo:      "r",
 		BaseURL:   srv.URL,
-		UserAgent: "bvflab-test",
+		UserAgent: "nixy-test",
 		HTTP:      srv.Client(),
 		Now:       clock.Now,
 	}
@@ -382,8 +382,8 @@ func TestAppAuthWithClient(t *testing.T) {
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
-	a := &AppAuth{Issuer: "Iv1.test", Key: k, Owner: "o", Repo: "r", BaseURL: srv.URL, UserAgent: "bvflab-test", Now: clock.Now}
-	c := &Client{BaseURL: srv.URL, Owner: "o", Repo: "r", UserAgent: "bvflab-test", Auth: a}
+	a := &AppAuth{Issuer: "Iv1.test", Key: k, Owner: "o", Repo: "r", BaseURL: srv.URL, UserAgent: "nixy-test", Now: clock.Now}
+	c := &Client{BaseURL: srv.URL, Owner: "o", Repo: "r", UserAgent: "nixy-test", Auth: a}
 	if _, err := c.GetRun(context.Background(), 1); err != nil {
 		t.Fatal(err)
 	}

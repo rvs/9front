@@ -25,7 +25,7 @@ import (
 
 const (
 	DefaultBaseURL          = "https://api.github.com"
-	DefaultUserAgent        = "bvflab"
+	DefaultUserAgent        = "nixy"
 	DefaultMaxPages         = 10
 	DefaultMaxResponseBytes = 10 << 20
 

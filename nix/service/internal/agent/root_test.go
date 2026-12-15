@@ -56,7 +56,7 @@ func TestTarRootsUnpacksTheRoot(t *testing.T) {
 		t.Error("not the tarball's files")
 	}
 	rc := read("rc/bin/termrc.local")
-	if !strings.HasPrefix(rc, "# the root's own\n") || !strings.Contains(rc, "BVF-LAB-TESTS-PASS "+idA) ||
+	if !strings.HasPrefix(rc, "# the root's own\n") || !strings.Contains(rc, "NIXY-TESTS-PASS "+idA) ||
 		!strings.Contains(rc, "if(/usr/glenda/bin/rc/smoke)") {
 		t.Errorf("termrc.local:\n%s", rc)
 	}
@@ -87,7 +87,7 @@ func TestTarRootsMakesTheHookFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	rc, err := os.ReadFile(filepath.Join(g.Link, "rc/bin/termrc.local"))
-	if err != nil || !strings.Contains(string(rc), "BVF-LAB-TESTS-PASS "+idA) {
+	if err != nil || !strings.Contains(string(rc), "NIXY-TESTS-PASS "+idA) {
 		t.Errorf("termrc.local: %q %v", rc, err)
 	}
 }
@@ -166,8 +166,8 @@ func TestAgentRunsUserlandJobs(t *testing.T) {
 	}
 	j := b.jobs[0]
 	if j.BootArgs != "console=0 nobootprompt=tcp" || j.Timeout != 7 || len(j.Fail) != 2 ||
-		!j.Pass[0].MatchString("BVF-LAB-TESTS-PASS "+idA) || j.Pass[0].MatchString("BVF-LAB-TESTS-PASS "+idB) ||
-		!j.Fail[1].MatchString("BVF-LAB-TESTS-FAIL "+idA+" smoke 3") {
+		!j.Pass[0].MatchString("NIXY-TESTS-PASS "+idA) || j.Pass[0].MatchString("NIXY-TESTS-PASS "+idB) ||
+		!j.Fail[1].MatchString("NIXY-TESTS-FAIL "+idA+" smoke 3") {
 		t.Errorf("%+v", j)
 	}
 	if k := b.jobs[1]; k.BootArgs != "" || k.Pass != nil || k.Timeout != 0 {

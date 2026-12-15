@@ -133,7 +133,7 @@ func bootScript(im Images, files map[string][]byte) string {
 		fmt.Fprintf(&sums, "%x  %s\n", sha256.Sum256(files[n]), n)
 	}
 	return fmt.Sprintf(`set -e
-d=$(mktemp -d /tmp/bvf-lab-maxion.XXXXXX)
+d=$(mktemp -d /tmp/nixy-maxion.XXXXXX)
 trap 'rm -rf "$d"' EXIT
 tar -xf - -C "$d"
 cd "$d"

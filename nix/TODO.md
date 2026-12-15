@@ -65,7 +65,7 @@ each would take:
   a `Runner` of a `Machine` already, so `boardexec` would take one.
 - **Userland and scripts beyond the board.**  `-userland` boots QEMU on the
   root and judges by the prompt; the board's agent also serves the root
-  over 9P and runs a hook that prints `BVF-LAB-TESTS-PASS`.  A script
+  over 9P and runs a hook that prints `NIXY-TESTS-PASS`.  A script
   (`-bench`) therefore only runs on the board, and the ET-SoC-1 boots
   from a RAM disk and takes no root.  The checks of `etsoc1`'s profile
   need the program: `boot.Drive` can give any style that has an

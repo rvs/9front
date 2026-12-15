@@ -162,8 +162,8 @@ func (a *Agent) prepare(ctx context.Context, j Job, bj *board.Job) error {
 		return fmt.Errorf("build the root: %w", err)
 	}
 	bj.BootArgs, bj.Timeout = u.BootArgs, u.Timeout
-	bj.Pass = []*regexp.Regexp{regexp.MustCompile(`^BVF-LAB-TESTS-PASS ` + regexp.QuoteMeta(j.ID) + `$`)}
-	bj.Fail = append(slices.Clone(u.Fail), regexp.MustCompile(`^BVF-LAB-TESTS-FAIL `+regexp.QuoteMeta(j.ID)+`\b`))
+	bj.Pass = []*regexp.Regexp{regexp.MustCompile(`^NIXY-TESTS-PASS ` + regexp.QuoteMeta(j.ID) + `$`)}
+	bj.Fail = append(slices.Clone(u.Fail), regexp.MustCompile(`^NIXY-TESTS-FAIL `+regexp.QuoteMeta(j.ID)+`\b`))
 	return nil
 }
 

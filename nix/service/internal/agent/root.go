@@ -46,9 +46,9 @@ func Hook(nonce, test string) (string, error) {
 {
 	for(i in `+"`"+`{seq 60})
 		test -e /net/dns || sleep 1
-	echo BVF-LAB-TESTS-START %[1]s
-	if(%[2]s) echo BVF-LAB-TESTS-PASS %[1]s
-	if not echo BVF-LAB-TESTS-FAIL %[1]s $status
+	echo NIXY-TESTS-START %[1]s
+	if(%[2]s) echo NIXY-TESTS-PASS %[1]s
+	if not echo NIXY-TESTS-FAIL %[1]s $status
 } </dev/null >/dev/cons >[2=1] &
 `, nonce, test), nil
 }
@@ -73,7 +73,7 @@ func lastLine(s string) string {
 }
 
 // ScriptPath is where a job's test script goes in its root.
-const ScriptPath = "/rc/bin/bvf-lab-test"
+const ScriptPath = "/rc/bin/nixy-test"
 
 func (g *TarRoots) Prepare(ctx context.Context, id, userland, script string) error {
 	if err := checkID(id); err != nil {

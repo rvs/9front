@@ -1,7 +1,7 @@
 #!/bin/sh
 # Host setup for the nixy agent on aifoundry1, next to the board.
 # Run as root from this directory with the controller's public key:
-#	sh install.sh 'ssh-ed25519 AAAA... bvf-lab-controller'
+#	sh install.sh 'ssh-ed25519 AAAA... nixy-controller'
 # Idempotent.
 set -eu
 cd "$(dirname "$0")"

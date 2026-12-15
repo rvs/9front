@@ -16,11 +16,11 @@ import (
 	"unsafe"
 )
 
-// With BVF_FAKE_SSH set the test binary is ssh: it runs the command
+// With NIXY_FAKE_SSH set the test binary is ssh: it runs the command
 // with sh here, where et-maxion is a script that keeps what it is
-// given in $BVF_FAKE_DIR.
+// given in $NIXY_FAKE_DIR.
 func TestMain(m *testing.M) {
-	if os.Getenv("BVF_FAKE_SSH") == "" {
+	if os.Getenv("NIXY_FAKE_SSH") == "" {
 		os.Exit(m.Run())
 	}
 	cmd := exec.Command("sh", "-c", os.Args[len(os.Args)-1])
@@ -39,16 +39,16 @@ case $1 in
 boot)
 	shift
 	for a in "$@"; do
-		case $a in *@*) cp "${a%@*}" "$BVF_FAKE_DIR/" ;; esac
+		case $a in *@*) cp "${a%@*}" "$NIXY_FAKE_DIR/" ;; esac
 	done
-	echo "$*" >"$BVF_FAKE_DIR/args"
+	echo "$*" >"$NIXY_FAKE_DIR/args"
 	echo "stopped (rm_max_warm=0x1), staging 4 image(s)"
 	echo "started entry=0x8004200000 dtb=0x860f000000 harts=0xf flags=0x0, settled 2000 ms"
-	echo "status=$BVF_FAKE_STATUS latency=801568 us"
-	touch "$BVF_FAKE_DIR/booted"
+	echo "status=$NIXY_FAKE_STATUS latency=801568 us"
+	touch "$NIXY_FAKE_DIR/booted"
 	;;
 stop)
-	touch "$BVF_FAKE_DIR/stopped"
+	touch "$NIXY_FAKE_DIR/stopped"
 	;;
 esac
 `
@@ -92,9 +92,9 @@ func newCardBoot(t *testing.T, status string, answers map[string]string, boot st
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
-	t.Setenv("BVF_FAKE_SSH", "1")
-	t.Setenv("BVF_FAKE_DIR", dir)
-	t.Setenv("BVF_FAKE_STATUS", status)
+	t.Setenv("NIXY_FAKE_SSH", "1")
+	t.Setenv("NIXY_FAKE_DIR", dir)
+	t.Setenv("NIXY_FAKE_STATUS", status)
 	m, console := openPTY(t)
 	_, sp := openPTY(t)
 	f := &fakeCard{
@@ -201,7 +201,7 @@ func TestRunPasses(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(f.dir, "stopped")); err != nil {
 		t.Error("the Maxion was not stopped")
 	}
-	if m, _ := filepath.Glob("/tmp/bvf-lab-maxion.*"); len(m) != 0 {
+	if m, _ := filepath.Glob("/tmp/nixy-maxion.*"); len(m) != 0 {
 		t.Errorf("staging left %v", m)
 	}
 	log, _ := os.ReadFile(filepath.Join(out, "console.log"))

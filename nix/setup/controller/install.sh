@@ -32,7 +32,7 @@ install -o root -g bvflab -m 0640 "$pem" /etc/bvf-lab/app.pem
 
 # the key for the agent's forced command, and the agent's host key
 if [ ! -e /etc/bvf-lab/agent_ed25519 ]; then
-	ssh-keygen -q -t ed25519 -N '' -C bvf-lab-controller -f /etc/bvf-lab/agent_ed25519
+	ssh-keygen -q -t ed25519 -N '' -C nixy-controller -f /etc/bvf-lab/agent_ed25519
 fi
 chgrp bvflab /etc/bvf-lab/agent_ed25519
 chmod 0640 /etc/bvf-lab/agent_ed25519

@@ -71,11 +71,11 @@ GitHub.  The agent
    user=glenda service=terminal`.  The kernel gets an address by DHCP
    and mounts the root.  Once the network is up, the hook runs
    `/usr/glenda/bin/rc/smoke` (the CI's smoke tests, which reach
-   example.com) and prints `BVF-LAB-TESTS-PASS <nonce>` or
-   `BVF-LAB-TESTS-FAIL <nonce>` on the console.
+   example.com) and prints `NIXY-TESTS-PASS <nonce>` or
+   `NIXY-TESTS-FAIL <nonce>` on the console.
 
 The console then goes through these stages: `init: starting` (root
-mounted), `BVF-LAB-TESTS-START` (tests running), then the result.  The
+mounted), `NIXY-TESTS-START` (tests running), then the result.  The
 job fails on a panic, on a `bootargs is` prompt (the root could not be
 mounted) or after `userland_timeout` (5m).  The agent keeps only the
 latest root.  `nixy 9p` opens the root through an `os.Root`, so
@@ -342,7 +342,7 @@ times slower than on one, on both 9maxion and 9bvf (December 2026), so
 `fork` does only 200 and each Maxion benchmark may take 10 minutes.  Name
 benchmarks after the kernel to run only those.  On the BeagleV-Fire
 the script reaches the agent with the job (`test.rc` in the
-submission), goes into the root as `/rc/bin/bvf-lab-test` and runs
+submission), goes into the root as `/rc/bin/nixy-test` and runs
 instead of the configured test; the job's timeout (5 minutes) bounds
 the boot and all the benchmarks.  Use a userland whose awk, dd and rc
 are the Maxion kernel's, for the comparison to be of the cores alone.

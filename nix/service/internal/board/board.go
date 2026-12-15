@@ -88,13 +88,13 @@ func JobScript(c Config, nonce string) (string, error) {
 		return "", fmt.Errorf("bad path %q or %q", c.Dir, c.DTB)
 	}
 	l, k, f := c.LoadCmd, c.KernelAddr, c.FDTAddr
-	return fmt.Sprintf(`echo BVF-LAB-JOB %s
+	return fmt.Sprintf(`echo NIXY-JOB %s
 setenv bootargs "%s"
 if %s %s %skernel && %s %s %s%s; then
 	booti %s - %s
-	echo BVF-LAB-BOOTI-FAILED
+	echo NIXY-BOOTI-FAILED
 else
-	echo BVF-LAB-LOAD-FAILED
+	echo NIXY-LOAD-FAILED
 fi
 `, nonce, c.BootArgs, l, k, c.Dir, l, f, c.Dir, c.DTB, k, f), nil
 }

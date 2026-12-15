@@ -1,6 +1,6 @@
 # Notices
 
-bvf-lab is original work except for the third-party code listed here.
+nixy is original work except for the third-party code listed here.
 
 ## service/qtest, service/internal/qemu, service/internal/kcheck: from 9front's CI
 
@@ -33,7 +33,7 @@ bvf-lab is original work except for the third-party code listed here.
   bring-up tree for the ET-SoC-1's Maxion, whose hardware description
   is adapted from Ainekko's ET-SoC-1 Maxion Linux/OpenSBI work in
   et-platform/device-bootloaders (`src/Maxion/opensbi`), under the
-  Apache License 2.0 (SPDX header kept in the file).  bvf-lab fills in
+  Apache License 2.0 (SPDX header kept in the file).  nixy fills in
   the memory nodes and the boot arguments.
 - The checks reuse the console helpers of `service/internal/kcheck`,
   translations of commands in 9front's `.github/ci/qemutest/maxion/*.t`

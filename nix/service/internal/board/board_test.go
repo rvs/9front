@@ -79,7 +79,7 @@ func (f *fakeLab) On(ctx context.Context) error {
 		if err != nil {
 			panic(err)
 		}
-		m := regexp.MustCompile(`echo BVF-LAB-JOB (\S+)`).FindStringSubmatch(img.Text)
+		m := regexp.MustCompile(`echo NIXY-JOB (\S+)`).FindStringSubmatch(img.Text)
 		nonce = m[1]
 	}
 	f.pending = append(f.pending, f.scenario(f, nonce)...)
@@ -125,7 +125,7 @@ func jobBoot(nonce string, kernel ...string) []chunk {
 	c := []chunk{
 		{0, "\x00\xff garbage\r\nPolarFire(R) SoC Hart Software Services (HSS)\r\n"},
 		{time.Millisecond, "U-Boot 2022.01-linux4microchip\r\nHit any key to stop autoboot:  0\r\n"},
-		{2 * time.Millisecond, "BVF-LAB-JOB " + nonce + "\r\nBytes transferred = 3711136\r\nStarting kernel ...\r\n"},
+		{2 * time.Millisecond, "NIXY-JOB " + nonce + "\r\nBytes transferred = 3711136\r\nStarting kernel ...\r\n"},
 	}
 	for i, k := range kernel {
 		c = append(c, chunk{time.Duration(3+i) * time.Millisecond, k})
@@ -224,13 +224,13 @@ func TestStagedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"echo BVF-LAB-JOB n1\n",
+		"echo NIXY-JOB n1\n",
 		`setenv bootargs "console=0 *ncpu=4"`,
 		"load mmc 0:${distro_bootpart} 0x80200000 bvf/kernel",
 		"load mmc 0:${distro_bootpart} 0x8a000000 bvf/board.dtb",
 		"booti 0x80200000 - 0x8a000000",
-		"BVF-LAB-BOOTI-FAILED",
-		"BVF-LAB-LOAD-FAILED",
+		"NIXY-BOOTI-FAILED",
+		"NIXY-LOAD-FAILED",
 	} {
 		if !strings.Contains(img.Text, want) {
 			t.Errorf("ci.scr lacks %q:\n%s", want, img.Text)
@@ -434,13 +434,13 @@ func TestJobOverridesBootArgsMarkersAndTimeout(t *testing.T) {
 		img, _ := uimage.ParseScript(f.files["ci.scr"])
 		script = img.Text
 		// the configured pass marker no longer passes; the job's does
-		return jobBoot(n, "BVF-SMOKE-PASS\r\n", "init: starting /bin/rc\r\n", "BVF-LAB-TESTS-PASS "+n+"\r\n")
+		return jobBoot(n, "BVF-SMOKE-PASS\r\n", "init: starting /bin/rc\r\n", "NIXY-TESTS-PASS "+n+"\r\n")
 	}, linuxBoot)
 	c := cfg()
 	c.JobTimeout = 10 * time.Millisecond // too short; the job's own applies
 	j := Job{Nonce: "n2", Kernel: []byte("K"),
 		BootArgs: "console=0 nobootprompt=tcp fs=10.45.0.1",
-		Pass:     []*regexp.Regexp{regexp.MustCompile(`^BVF-LAB-TESTS-PASS n2$`)},
+		Pass:     []*regexp.Regexp{regexp.MustCompile(`^NIXY-TESTS-PASS n2$`)},
 		Fail:     []*regexp.Regexp{regexp.MustCompile(`bootargs is`)},
 		Timeout:  time.Second,
 	}

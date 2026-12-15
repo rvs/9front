@@ -52,7 +52,7 @@ const (
 
 // Rules are the job-specific parts of classification.
 type Rules struct {
-	Nonce string           // echoed by ci.scr as "BVF-LAB-JOB <nonce>"
+	Nonce string           // echoed by ci.scr as "NIXY-JOB <nonce>"
 	Pass  []*regexp.Regexp // any match after kernel start passes
 	Fail  []*regexp.Regexp // any match after kernel start fails
 }
@@ -67,14 +67,14 @@ type Result struct {
 var (
 	reHSS      = regexp.MustCompile(`Hart Software Services`)
 	reUBoot    = regexp.MustCompile(`^U-Boot 20\d\d\.`)
-	reJob      = regexp.MustCompile(`^BVF-LAB-JOB (\S+)`)
+	reJob      = regexp.MustCompile(`^NIXY-JOB (\S+)`)
 	reLoaded   = regexp.MustCompile(`^Bytes transferred = `)
 	reStart    = regexp.MustCompile(`Starting kernel`)
 	reLinux    = regexp.MustCompile(`Linux version \d`)
-	reLoadFail = regexp.MustCompile(`BVF-LAB-LOAD-FAILED`)
-	reBootiErr = regexp.MustCompile(`BVF-LAB-BOOTI-FAILED|Bad Linux RISCV Image magic`)
+	reLoadFail = regexp.MustCompile(`NIXY-LOAD-FAILED`)
+	reBootiErr = regexp.MustCompile(`NIXY-BOOTI-FAILED|Bad Linux RISCV Image magic`)
 	reInit     = regexp.MustCompile(`^init: starting`)
-	reTests    = regexp.MustCompile(`^BVF-LAB-TESTS-START (\S+)`)
+	reTests    = regexp.MustCompile(`^NIXY-TESTS-START (\S+)`)
 )
 
 // A Judge classifies a console a line at a time.  *Classifier is one.
