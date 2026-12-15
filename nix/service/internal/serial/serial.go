@@ -12,17 +12,6 @@ import (
 	"unsafe"
 )
 
-var bauds = map[int]uint32{
-	9600:   syscall.B9600,
-	19200:  syscall.B19200,
-	38400:  syscall.B38400,
-	57600:  syscall.B57600,
-	115200: syscall.B115200,
-	230400: syscall.B230400,
-	460800: syscall.B460800,
-	921600: syscall.B921600,
-}
-
 type Port struct {
 	f    *os.File
 	excl bool
@@ -41,7 +30,7 @@ func OpenConsole(path string, baud int) (*Port, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := p.control(tiocexcl, 0); err != nil {
+	if err := p.control(syscall.TIOCEXCL, 0); err != nil {
 		p.Close()
 		return nil, fmt.Errorf("serial: %s: exclusive mode: %w", path, err)
 	}
@@ -59,7 +48,7 @@ func open(path string, baud int, mode int) (*Port, error) {
 		return nil, fmt.Errorf("serial: %s: %w", path, err)
 	}
 	var t syscall.Termios
-	if err := ioctl(fd, syscall.TCGETS, unsafe.Pointer(&t)); err != nil {
+	if err := ioctl(fd, tcgets, unsafe.Pointer(&t)); err != nil {
 		syscall.Close(fd)
 		return nil, fmt.Errorf("serial: %s is not a tty: %w", path, err)
 	}
@@ -72,7 +61,7 @@ func open(path string, baud int, mode int) (*Port, error) {
 	t.Cflag |= syscall.CS8 | syscall.CREAD | syscall.CLOCAL | speed
 	t.Ispeed, t.Ospeed = speed, speed
 	t.Cc[syscall.VMIN], t.Cc[syscall.VTIME] = 1, 0
-	if err := ioctl(fd, syscall.TCSETS, unsafe.Pointer(&t)); err != nil {
+	if err := ioctl(fd, tcsets, unsafe.Pointer(&t)); err != nil {
 		syscall.Close(fd)
 		return nil, fmt.Errorf("serial: %s: set attributes: %w", path, err)
 	}
@@ -101,7 +90,7 @@ func (p *Port) Read(b []byte) (int, error) {
 func (p *Port) Write(b []byte) (int, error) { return p.f.Write(b) }
 
 // Discard drops input received but not yet read.
-func (p *Port) Discard() error { return p.control(tcflsh, syscall.TCIFLUSH) }
+func (p *Port) Discard() error { return p.control(tcflsh, flushArg) }
 
 func (p *Port) control(req, arg uintptr) error {
 	rc, err := p.f.SyscallConn()
@@ -125,7 +114,7 @@ func (p *Port) control(req, arg uintptr) error {
 // would keep it.
 func (p *Port) Close() error {
 	if p.excl {
-		p.control(tiocnxcl, 0)
+		p.control(syscall.TIOCNXCL, 0)
 	}
 	return p.f.Close()
 }
@@ -137,7 +126,7 @@ func (p *Port) Close() error {
 func Raw(f *os.File) (restore func(), err error) {
 	fd := int(f.Fd())
 	var old syscall.Termios
-	if err := ioctl(fd, syscall.TCGETS, unsafe.Pointer(&old)); err != nil {
+	if err := ioctl(fd, tcgets, unsafe.Pointer(&old)); err != nil {
 		return nil, fmt.Errorf("serial: %s is not a terminal: %w", f.Name(), err)
 	}
 	t := old
@@ -148,10 +137,10 @@ func Raw(f *os.File) (restore func(), err error) {
 	t.Cflag &^= syscall.CSIZE | syscall.PARENB
 	t.Cflag |= syscall.CS8
 	t.Cc[syscall.VMIN], t.Cc[syscall.VTIME] = 1, 0
-	if err := ioctl(fd, syscall.TCSETS, unsafe.Pointer(&t)); err != nil {
+	if err := ioctl(fd, tcsets, unsafe.Pointer(&t)); err != nil {
 		return nil, fmt.Errorf("serial: %s: set attributes: %w", f.Name(), err)
 	}
-	return func() { ioctl(fd, syscall.TCSETS, unsafe.Pointer(&old)) }, nil
+	return func() { ioctl(fd, tcsets, unsafe.Pointer(&old)) }, nil
 }
 
 func ioctl(fd int, req uint, arg unsafe.Pointer) error {
@@ -160,13 +149,3 @@ func ioctl(fd int, req uint, arg unsafe.Pointer) error {
 	}
 	return nil
 }
-
-// Linux constants absent from package syscall (asm-generic termbits.h
-// and ioctls.h).
-const (
-	crtscts  = 0x80000000
-	cbaud    = 0x100f
-	tcflsh   = 0x540b
-	tiocexcl = 0x540c
-	tiocnxcl = 0x540d
-)

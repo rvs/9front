@@ -194,7 +194,7 @@ func (q wqid) put(b []byte) []byte { return p64(p32(append(b, q.typ), q.vers), q
 
 func qidOf(fi fs.FileInfo) wqid {
 	st := fi.Sys().(*syscall.Stat_t)
-	q := wqid{vers: uint32(st.Mtim.Sec) ^ uint32(st.Mtim.Nsec) ^ uint32(st.Size), path: st.Ino}
+	q := wqid{vers: uint32(mtim(st).Sec) ^ uint32(mtim(st).Nsec) ^ uint32(st.Size), path: st.Ino}
 	if fi.IsDir() {
 		q.typ = 0x80
 	}
@@ -520,8 +520,8 @@ type stat9 struct {
 
 func (c *conn) dirOf(fi fs.FileInfo, name string) stat9 {
 	st := fi.Sys().(*syscall.Stat_t)
-	d := stat9{wqid: qidOf(fi), mode: uint32(fi.Mode().Perm()), atime: uint32(st.Atim.Sec),
-		mtime: uint32(st.Mtim.Sec), length: uint64(fi.Size()), name: name}
+	d := stat9{wqid: qidOf(fi), mode: uint32(fi.Mode().Perm()), atime: uint32(atim(st).Sec),
+		mtime: uint32(mtim(st).Sec), length: uint64(fi.Size()), name: name}
 	if fi.IsDir() {
 		d.mode |= dmdir
 		d.length = 0
@@ -663,7 +663,8 @@ func (c *conn) wstat(f *fid, m *msg) error {
 	}
 	if atime != k32 || mtime != k32 {
 		st := fi.Sys().(*syscall.Stat_t)
-		at, mt := time.Unix(st.Atim.Unix()), fi.ModTime()
+		a := atim(st)
+		at, mt := time.Unix(a.Unix()), fi.ModTime()
 		if atime != k32 {
 			at = time.Unix(int64(atime), 0)
 		}
