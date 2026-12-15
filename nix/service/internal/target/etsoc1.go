@@ -35,6 +35,21 @@ type etKeys struct {
 	Linger    config.Duration `json:"linger" doc:"how long the console is read after the verdict; 1s"`
 }
 
+// The built-in etsoc1 target is the card of the lab, its UARTs plugged
+// in here: the keys a person would otherwise give, the firmware aside.
+// It has no lock, and keeps its logs in etsoc1.out.
+const (
+	etBuiltin = "etsoc1"
+	etHost    = "root@esperanto-soc5"
+)
+
+func etsoc1Builtin() config.Stanza {
+	return config.Stanza{Style: etStyle.Name, Params: map[string]json.RawMessage{
+		"host": text(etHost), "console": text("/dev/ttyUSB3"), "sp": text("/dev/ttyUSB1"),
+		"out": text("etsoc1.out"), "lock": text(""),
+	}}
+}
+
 var etStyle = Style{
 	Name:   "etsoc1",
 	Doc:    "an Esperanto ET-SoC-1 card: the firmware and kernel are loaded by et-maxion over ssh, and the Maxion's UART judged",
@@ -50,19 +65,9 @@ var etStyle = Style{
 		if err := config.Decode(what, params, &p); err != nil {
 			return nil, err
 		}
-		for k, v := range map[string]string{"host": p.Host, "console": p.Console, "firmware": p.Firmware} {
+		for k, v := range map[string]string{"host": p.Host, "console": p.Console} {
 			if v == "" {
 				return nil, fmt.Errorf("%s: %s is required", what, k)
-			}
-		}
-		fw, err := os.ReadFile(p.Firmware)
-		if err != nil {
-			return nil, fmt.Errorf("%s: firmware: %w", what, err)
-		}
-		var dtb []byte
-		if p.DTB != "" {
-			if dtb, err = os.ReadFile(p.DTB); err != nil {
-				return nil, fmt.Errorf("%s: dtb: %w", what, err)
 			}
 		}
 		if p.TypeDelay == 0 {
@@ -74,18 +79,54 @@ var etStyle = Style{
 		t := &etsoc1.Target{
 			Card: etsoc1.Card{Host: p.Host, SSH: p.SSH, Console: p.Console, SP: p.SP, Baud: p.Baud,
 				TypeDelay: p.TypeDelay.D(), Busy: p.Busy, Guard: p.Guard, Timeout: p.Timeout.D(), Keep: p.Keep},
-			Firmware: fw, DTB: dtb, Out: p.Out, Linger: p.Linger.D(),
+			Out: p.Out, Linger: p.Linger.D(),
 			Layout: etsoc1.Layout{All: p.All, Harts: p.Harts, BootArgs: p.BootArgs},
 		}
+		var err error
 		if t.Pass, err = patterns(name, "pass", p.Pass); err != nil {
 			return nil, err
 		}
 		if t.Fail, err = patterns(name, "fail", p.Fail); err != nil {
 			return nil, err
 		}
-		if _, err := t.Layout.DTS(); err != nil && dtb == nil {
+		if _, err := t.Layout.DTS(); err != nil && p.DTB == "" {
 			return nil, fmt.Errorf("%s: %w", what, err)
 		}
-		return &Target{BootArgs: dtb == nil, Typed: true, open: func(bool) (boot.Runner, func(), error) { return boot.Runs(t), nil, nil }}, nil
+		return &Target{
+			BootArgs: p.DTB == "", Typed: true,
+			Checks: func(profile string) ([]boot.Check, error) {
+				if profile == "" {
+					profile = etsoc1.ProfileBasic
+				}
+				return etsoc1.ChecksFor(t.Layout, profile)
+			},
+			Profiles: []string{etsoc1.ProfileBasic, etsoc1.ProfileET},
+			Bench:    etsoc1.Bench,
+			open: func(bool) (boot.Runner, func(), error) {
+				var err error
+				if t.Firmware, t.DTB, err = images(what, p.Firmware, p.DTB); err != nil {
+					return nil, nil, err
+				}
+				return boot.Runs(t), nil, nil
+			},
+		}, nil
 	},
+}
+
+// images reads the card's firmware and device tree, if it is given,
+// when the target is opened: it is found, and its checks listed,
+// without them.
+func images(what, firmware, dtb string) (fw, tree []byte, err error) {
+	if firmware == "" {
+		return nil, nil, fmt.Errorf("%s: firmware is required: -set firmware=fw_jump.bin gives it", what)
+	}
+	if fw, err = os.ReadFile(firmware); err != nil {
+		return nil, nil, fmt.Errorf("%s: firmware: %w", what, err)
+	}
+	if dtb != "" {
+		if tree, err = os.ReadFile(dtb); err != nil {
+			return nil, nil, fmt.Errorf("%s: dtb: %w", what, err)
+		}
+	}
+	return fw, tree, nil
 }

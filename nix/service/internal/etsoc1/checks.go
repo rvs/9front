@@ -6,17 +6,10 @@ import (
 	"time"
 
 	"nixy/internal/bench"
+	"nixy/internal/boot"
 	"nixy/internal/expect"
 	"nixy/internal/kcheck"
 )
-
-// A Check is one test on the booted card.  The checks share one boot,
-// so each starts at the shell's prompt and leaves it there.
-type Check struct {
-	Name   string
-	Doc    string
-	Script func(c *expect.C)
-}
 
 // The check profiles.
 const (
@@ -29,8 +22,8 @@ const (
 // BasicChecks are the tests that need nothing of the kernel but a
 // bootrc prompt: not its name, load address, clock or features, so
 // any 9front kernel for the card passes them.
-func BasicChecks() []Check {
-	return []Check{{
+func BasicChecks() []boot.Check {
+	return []boot.Check{{
 		Name: "boot",
 		Doc:  "OpenSBI starts the kernel, bootrc prompts and !rc starts the shell",
 		Script: func(c *expect.C) {
@@ -43,22 +36,22 @@ func BasicChecks() []Check {
 }
 
 // ChecksFor are the checks of profile for a boot with layout l.
-func ChecksFor(l Layout, profile string) ([]Check, error) {
+func ChecksFor(l Layout, profile string) ([]boot.Check, error) {
 	switch profile {
 	case ProfileBasic:
 		return BasicChecks(), nil
 	case ProfileET:
 		return ETChecks(l), nil
 	}
-	return nil, fmt.Errorf("no etsoc1 check profile %s", profile)
+	return nil, fmt.Errorf("no check profile %s, only %s and %s", profile, ProfileBasic, ProfileET)
 }
 
 // ETChecks are the tests of 9maxion for a boot with layout l, boot
 // first, which also needs the Maxion's kernel, address and clock; the
 // others are the ones of qtest's Maxion tests that the card can run.
-func ETChecks(l Layout) []Check {
+func ETChecks(l Layout) []boot.Check {
 	n := l.harts()
-	r := []Check{
+	r := []boot.Check{
 		{
 			Name: "boot",
 			Doc:  "OpenSBI starts 9maxion in Sv48 at 0x8600000000, the harts come up and bootrc prompts; !rc starts the shell",
@@ -132,13 +125,13 @@ func ETChecks(l Layout) []Check {
 		},
 	}
 	if n > 1 {
-		r = append(r, Check{
+		r = append(r, boot.Check{
 			Name: "smp",
 			Doc:  "user processes run on all the harts, not only on cpu0",
 			Script: func(c *expect.C) {
 				kcheck.Busy(c, n)
 			},
-		}, Check{
+		}, boot.Check{
 			Name: "forkwake",
 			Doc:  "a process readied for an idle hart wakes it: forks on every hart at once are not much slower than on one",
 			Script: func(c *expect.C) {
@@ -146,7 +139,7 @@ func ETChecks(l Layout) []Check {
 			},
 		})
 	}
-	r = append(r, Check{
+	r = append(r, boot.Check{
 		Name: "fpswitch",
 		Doc:  "processes switched between, and moved between harts, keep their own floating point registers",
 		Script: func(c *expect.C) {
@@ -162,8 +155,8 @@ var BenchTimeout = 10 * time.Minute
 // Bench is the basic boot check followed by a check that runs the
 // benchmarks bs, typing their script a line at a time; bench.Parse
 // reads the results from the console.
-func Bench(bs []bench.Bench) []Check {
-	return []Check{BasicChecks()[0], {
+func Bench(bs []bench.Bench) []boot.Check {
+	return []boot.Check{BasicChecks()[0], {
 		Name: "bench",
 		Doc:  "the benchmarks",
 		Script: func(c *expect.C) {
@@ -189,29 +182,4 @@ func cputype(n int) string {
 // userPages prints "user ok" if user space has more than min pages.
 func userPages(min int64) string {
 	return fmt.Sprintf(`awk -F/ '/ user$/ { if($2 > %d) print "user ok"; else print "user", $2 }' /dev/swap`, min)
-}
-
-// Select returns the checks named, boot first whether named or not, or
-// all of them.
-func Select(all []Check, names []string) ([]Check, error) {
-	if len(names) == 0 {
-		return all, nil
-	}
-	r := []Check{all[0]}
-	for _, n := range names {
-		if n == all[0].Name {
-			continue
-		}
-		var found *Check
-		for i := range all {
-			if all[i].Name == n {
-				found = &all[i]
-			}
-		}
-		if found == nil {
-			return nil, fmt.Errorf("no check %s", n)
-		}
-		r = append(r, *found)
-	}
-	return r, nil
 }

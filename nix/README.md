@@ -86,10 +86,10 @@ is nothing to test, the lab says so in a reply.
 
 ## Layout
 
-- `service/`: the Go module `nixy`, with three programs: `nixy`, the
-  lab; `etsoc1`, for the ET-SoC-1 card; and `bench`, for the benchmarks.
+- `service/`: the Go module `nixy`, with two programs: `nixy`, the
+  lab, and `bench`, for the benchmarks.
   `.github/workflows/nixy.yml` vets and tests the module on each push
-  and builds the three for Linux and macOS, amd64 and arm64: the
+  and builds the two for Linux and macOS, amd64 and arm64: the
   artifacts `nixy-OS-ARCH-SHA` of the run, a tarball each.  The serial
   ports and the 9P server have code for Linux and macOS only.
   - `nixy serve`: the controller.
@@ -116,11 +116,12 @@ is nothing to test, the lab says so in a reply.
   - `nixy build [-C dir] ARCH amd64.tar.gz`: builds an architecture's
     userland and kernels in an amd64 QEMU guest, as `kernel.yml` does
     (see "QEMU").
-  - `etsoc1 -firmware fw_jump.bin [-profile et] kernel [check ...]`
-    (`cmd/etsoc1`): boots 9maxion on an ET-SoC-1 card's Maxion cores
-    and tests it on its console (see below).
-  - `etsoc1 -bench out.json ...` and `nixy boot -userland ... -bench
-    out.json kernel`: benchmarks on the Maxion and the BeagleV-Fire;
+  - `nixy boot -target etsoc1 -set firmware=fw_jump.bin [-check et]
+    kernel [check ...]`: boots 9maxion on an ET-SoC-1 card's Maxion
+    cores and runs a profile's checks at its console (see below).
+  - `nixy boot -target etsoc1 -bench out.json ...` and `nixy boot
+    -userland ... -bench out.json kernel`: benchmarks on the Maxion and
+    the BeagleV-Fire;
     `bench -compare a.json b.json` (`cmd/bench`) compares them (see
     below).
 - `setup/controller/`: setup of the controller (`install.sh`, as root;
@@ -143,9 +144,8 @@ its key on aifoundry1:
 
 Build: `cd service && CGO_ENABLED=0 go build ./cmd/nixy`, then install
 the binary as `/usr/local/bin/nixy` on aifoundry1.  `go build
-./cmd/etsoc1` and `go build ./cmd/bench` make the other two, which are
-not installed there: they run where the card is, and where the results
-are.
+./cmd/bench` makes the other, which is not installed there: it runs
+where the results are.
 
 An agent's `/etc/nixy/config.json` from before the CI packed the
 root names a `userland_source`, now an unknown setting that stops the
@@ -305,36 +305,44 @@ to fail, they fail at `BATCH-FAIL`.
 `internal/etsoc1` boots 9maxion on the Maxion cores of an Esperanto
 ET-SoC-1 PCIe card and tests it, from the machine its UARTs are
 plugged into (the Maxion's console, `/dev/ttyUSB3`, and the service
-processor's, `/dev/ttyUSB1`, which is only logged):
+processor's, `/dev/ttyUSB1`, which is only logged).  `nixy boot` has
+the card as the built-in target `etsoc1`, with those UARTs and the
+card's host `root@esperanto-soc5`; a stanza of the configuration
+called `etsoc1` replaces it, and one of another name is another card
+(see `BOOT.md`):
 
-    etsoc1 -firmware fw_jump.bin riscv64/9maxion
-    etsoc1 -profile et -firmware fw_jump.bin riscv64/9maxion
+    nixy boot -target etsoc1 -set firmware=fw_jump.bin -check basic riscv64/9maxion
+    nixy boot -target etsoc1 -set firmware=fw_jump.bin -check et riscv64/9maxion
 
-It generates the device tree (the GiB at 0x8600000000, or with `-all`
-all 32 GiB but the firmware's; `-harts`, `-bootargs`) and compiles it
-with `dtc`; over ssh to the card's host (`-host`, default
-`root@esperanto-soc5`) it checks that no SDK workload runs, stages
-OpenSBI's `fw_jump.bin` (`-firmware`, required), the kernel, the tree
+It generates the device tree (the GiB at 0x8600000000, or with `-set
+all=true` all 32 GiB but the firmware's; `-set harts=N`, `-bootargs`)
+and compiles it with `dtc`; over ssh to the card's host (`-set
+host=...`) it checks that no SDK workload runs, stages OpenSBI's
+`fw_jump.bin` (`-set firmware=...`, required), the kernel, the tree
 and a zeroed configuration page in a temporary directory, checks their
 sha256 there and runs `et-maxion boot`, which stops the cores, writes
 the images into the card's DRAM and starts them.  The console, opened
-exclusively before the boot, gets the checks of a profile
-(`-profile`).  The default, `basic`, is one check, `boot`: OpenSBI
-starts the kernel, bootrc prompts and `!rc` starts the shell.  It
-assumes nothing of the kernel, so any 9front kernel for the card can
-pass it.  The `et` profile is what the Maxion port must do
-(`etsoc1 -list -profile et`): the boot (Sv48, the kernel at
-0x8600000000, 1000 MHz cores, every hart online) and harts, `cputype`
-on each hart, the device tree, the clock, memory, `regs` (a process's sstatus stays
-the kernel's), a long typed line, `smp`, `forkwake` (wired forks on
-every hart at once take less than ten times as long as on one) and
-`fpswitch`, all from the QEMU tests of `qtest` (`internal/kcheck`).
-The checks share one boot, run in order and stop at the first
-failure.  Typing is one byte every `-type-delay` (30 ms):
-the polled console loses faster input.  At the end the Maxion is
-stopped (`-keep` leaves 9front running).  Logs go to `etsoc1.out/`:
+exclusively before the boot, gets the checks of a profile (`-check`),
+those named after the kernel or all of them.  `basic` is one check,
+`boot`: OpenSBI starts the kernel, bootrc prompts and `!rc` starts the
+shell.  It assumes nothing of the kernel, so any 9front kernel for the
+card can pass it.  The `et` profile is what the Maxion port must do
+(`nixy boot -target etsoc1 -check et -list`): the boot (Sv48, the
+kernel at 0x8600000000, 1000 MHz cores, every hart online) and harts,
+`cputype` on each hart, the device tree, the clock, memory, `regs` (a
+process's sstatus stays the kernel's), a long typed line, `smp`,
+`forkwake` (wired forks on every hart at once take less than ten times
+as long as on one) and `fpswitch`, all from the QEMU tests of `qtest`
+(`internal/kcheck`).  The checks share one boot, run in order and stop
+at the first failure; `nixy boot` exits 1 if one did not pass.
+Without `-check`, the boot is judged by its markers, bootrc's prompt,
+as on any target, and `-i` gives the console to the terminal.  Typing
+is one byte every `type_delay` (30 ms): the polled console loses
+faster input.  At the end the Maxion is stopped (`-set keep=true`
+leaves 9front running).  Logs go to `etsoc1.out/` (`out`):
 `console.log`, `sp.log`, `et-maxion.log` and the `maxion.dts` booted.
-`-guard cmd` runs a local check before touching the card.
+`-set guard=cmd` runs a local check before touching the card.  The
+built-in target has no lock; a stanza's has one, as for any card.
 
 The QEMU side of the Maxion is `go test ./qtest -root DIR -run Maxion`.
 
@@ -366,7 +374,7 @@ The run writes the results as JSON and prints them: seconds, the
 host's seconds, the rate (work of all copies per second) and, on all
 harts, the scaling (how many harts' worth of work got done):
 
-    etsoc1 -firmware fw_jump.bin -bench maxion.json riscv64/9maxion
+    nixy boot -target etsoc1 -set firmware=fw_jump.bin -bench maxion.json riscv64/9maxion
     nixy boot -userland root-riscv64.tar.gz -bench bvf.json 9bvf
     bench -compare maxion.json bvf.json
 

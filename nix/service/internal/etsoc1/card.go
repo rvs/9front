@@ -11,8 +11,9 @@
 // while 9front runs from its RAM disk.
 //
 // A Target is the card as a boot.Machine, the style of boot of a card
-// that a host loads: nixy boot judges the console by its markers.  Run
-// drives the same boot with checks.
+// that a host loads: nixy boot judges the console by its markers, or
+// runs the checks of a profile (ChecksFor) or the benchmarks (Bench) at
+// it with boot.RunChecks.
 package etsoc1
 
 import (
@@ -24,12 +25,10 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"nixy/internal/boot"
-	"nixy/internal/expect"
 	"nixy/internal/serial"
 	"nixy/internal/sshcmd"
 )
@@ -219,68 +218,12 @@ func (s slowWriter) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
-// Result is how a check went; Err is nil if it passed, ErrNotRun if
-// an earlier one failed.
-type Result struct {
-	Name string
-	Err  error
-}
-
-// ErrNotRun is the result of the checks after a failure.
-var ErrNotRun = fmt.Errorf("not run")
-
-// Run boots the images and runs checks on the console, in order, up to
-// the first failure.  The first check gets the boot: it should wait for
-// the prompt and start the shell.  out gets console.log, sp.log if
-// the card has an SP console, and et-maxion.log.  Run's error is about
-// the card, not the checks: a boot that never started.
-func (c *Card) Run(ctx context.Context, im Images, checks []Check, out string, report func(Result)) ([]Result, error) {
-	if err := os.MkdirAll(out, 0o755); err != nil {
-		return nil, err
-	}
+// Run boots the images and runs checks on the console, as
+// boot.RunChecks does.  out gets the logs of the boot, console.log
+// among them, and so does the card's Log.
+func (c *Card) Run(ctx context.Context, im Images, checks []boot.Check, out string, report func(boot.Result)) ([]boot.Result, error) {
 	t := &Target{Card: *c, Firmware: im.Firmware, DTB: im.DTB, Out: out}
-	var results []Result
-	_, _, err := boot.Drive(ctx, t, boot.Job{Kernel: im.Kernel}, func(s *expect.Session, started func() error) error {
-		clog, err := os.Create(filepath.Join(out, "console.log"))
-		if err != nil {
-			return err
-		}
-		defer clog.Close()
-		s.Log = clog
-		if c.Log != nil {
-			s.Log = io.MultiWriter(clog, c.Log)
-		}
-		s.Timeout = c.Timeout
-		if s.Timeout == 0 {
-			s.Timeout = 60 * time.Second
-		}
-		failed := false
-		for i, ch := range checks {
-			r := Result{Name: ch.Name, Err: ErrNotRun}
-			if !failed {
-				r.Err = expect.Script(s, ch.Script)
-				fmt.Fprintf(clog, "\n[etsoc1: %s: %s]\n", ch.Name, verdict(r.Err))
-				failed = r.Err != nil
-			}
-			if i == 0 && started() != nil {
-				// A failed boot fails the card, not the check.
-				return nil
-			}
-			results = append(results, r)
-			if report != nil {
-				report(r)
-			}
-		}
-		return nil
-	})
-	return results, err
-}
-
-func verdict(err error) string {
-	if err == nil {
-		return "PASS"
-	}
-	return "FAIL: " + err.Error()
+	return boot.RunChecks(ctx, t, boot.Job{Kernel: im.Kernel}, checks, c.Log, report)
 }
 
 // logPort copies a read-only UART to a file until stop.

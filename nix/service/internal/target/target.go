@@ -26,6 +26,7 @@ import (
 	"strings"
 	"syscall"
 
+	"nixy/internal/bench"
 	"nixy/internal/boot"
 	"nixy/internal/config"
 )
@@ -80,6 +81,15 @@ type Target struct {
 	// the machine can only be booted that way.
 	Typed    bool
 	Attended string
+
+	// Checks are the checks of a profile, which run at the machine's
+	// console in one boot, the first with no name given; nil if the
+	// style has none.  Bench are the checks that boot and run the
+	// benchmarks at the console, from the kernel's RAM disk; nil if
+	// they need a root.  Both run on the boot.Machine of Open(true).
+	Checks   func(profile string) ([]boot.Check, error)
+	Profiles []string
+	Bench    func(bs []bench.Bench) []boot.Check
 
 	// Check says whether a kernel is in the format that the machine
 	// boots, before the machine is used; nil if the style has no way
@@ -144,6 +154,9 @@ func List(cfg *config.Config) []Info {
 		if _, ok := st["qemu-"+a]; !ok {
 			l = append(l, Info{Name: "qemu-" + a, Style: qemuStyle.Name, Doc: "QEMU of " + a + ", booting the checkout nixy runs in"})
 		}
+	}
+	if _, ok := st[etBuiltin]; !ok {
+		l = append(l, Info{Name: etBuiltin, Style: etStyle.Name, Doc: "the ET-SoC-1 card of " + etHost + ", its UARTs here; needs -set firmware=fw_jump.bin"})
 	}
 	return l
 }

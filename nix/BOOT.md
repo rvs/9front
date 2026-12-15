@@ -11,6 +11,7 @@ parameters of one machine; `nixy boot` boots any target by name:
     nixy boot -list
     nixy boot -target vm kernel
     nixy boot -target et -bootargs 'console=0 user=glenda' kernel
+    nixy boot -target etsoc1 -set firmware=fw_jump.bin -check et kernel
     nixy boot kernel                # the target bvf, the lab's board
 
 ## The life of a boot
@@ -48,9 +49,11 @@ are for a machine that has a place to run them; the others ignore them.
 
 `boot.Run` judges the console by its markers: the job's, else the
 target's, else the style's (`boot.Markers`).  `boot.Drive` is for tests
-that type at the console and wait for what it prints (the checks of
-`etsoc1`): it prepares the machine, starts it while the test runs, and
-stops it when both are done.  `boot.Runner` is what boots jobs, a
+that type at the console and wait for what it prints: it prepares the
+machine, starts it while the test runs, and stops it when both are
+done.  `boot.RunChecks` drives a boot with checks (`boot.Check`), in
+order, up to the first that fails: those of a target's profile, which
+`nixy boot -check` runs, the ET-SoC-1's.  `boot.Runner` is what boots jobs, a
 `Machine` under `Run` (`boot.Runs`) or an agent that has one in another
 host: the executor of GitHub's check runs takes a `Runner`.
 
@@ -123,7 +126,8 @@ go), `boot_args` (the whole command line, replacing the one that the
 other keys make), `pass`, `fail`, `timeout` (3m), `linger` (1s).
 
 `etsoc1`: `host`, `console` and `firmware` (required: the card's host,
-the Maxion's UART, OpenSBI's `fw_jump.bin`), `ssh`, `sp`, `baud`,
+the Maxion's UART, OpenSBI's `fw_jump.bin`, which is read when the
+target is opened, not when it is found), `ssh`, `sp`, `baud`,
 `type_delay` (30ms), `busy`, `guard`, `keep`, `dtb` (a device tree to
 boot with, instead of the one made from the layout), `all`, `harts`,
 `boot_args`, `out` (the logs and the device tree of the last boot;
@@ -135,7 +139,11 @@ values and what they are for.
 Unless the configuration has stanzas of their names, there are also the
 targets `qemu-386`, `qemu-amd64`, `qemu-arm64` and `qemu-riscv64`, with
 no configuration at all: `qemu` stanzas of only `arch` and `root`, the
-9front checkout that holds the working directory.
+9front checkout that holds the working directory.  And `etsoc1`, the
+lab's card from the machine its UARTs are plugged into: `host`
+`root@esperanto-soc5`, `console` `/dev/ttyUSB3`, `sp` `/dev/ttyUSB1`,
+`out` `etsoc1.out` and no lock; `-set firmware=fw_jump.bin` is the
+key left to give.
 
 Every style takes `lock`, the name of the file in `state_dir` that is
 held while the machine is used.  Boards and cards have one by default
@@ -147,8 +155,11 @@ file's, too.
 
     nixy boot [-target NAME] [-set key=value ...] [-bootargs line]
               [-userland root.tar.gz] [-raw file | -i] [kernel]
+    nixy boot [-target NAME] -check PROFILE [...] kernel [check ...]
+    nixy boot [-target NAME] [-userland root.tar.gz] -bench file.json [...] kernel [bench ...]
     nixy boot [-target NAME] -recover
     nixy boot [-target NAME] -set help
+    nixy boot [-target NAME] -check PROFILE -list
     nixy boot -list
 
 It finds the target (this touches no hardware), with the keys of `-set`
@@ -158,7 +169,11 @@ knows it (the board's U-Boot wants a RISC-V image header), runs the job
 and prints the console, the verdict and whether the machine is healthy.
 With `-i` it gives the console to the terminal instead, in raw mode,
 until `^]` or the machine's end, and then stops the machine as a job's
-end does: the board is power-cycled into Linux.  A `-set` value is
+end does: the board is power-cycled into Linux.  With `-check` it runs
+the checks of a profile of the target, those named after the kernel or
+all of them, at the console in one boot, prints how each went and
+exits 1 if one did not pass; `-raw` gets the console, and `-list`
+lists the profile's checks instead.  A `-set` value is
 the text, for a key that is a string, and otherwise JSON, or a string
 if it is not (`-set smp=2 -set mem=1G -set pass='["ok"]'`); for the
 board of the file, `-set` takes the file's board keys.
@@ -167,14 +182,16 @@ board of the file, `-set` takes the file's board keys.
 |-------------|--------------|-------------------------|----------------|--------|----------|
 | `-bootargs` | yes          | no (the agent's config) | yes            | yes    | yes, unless `dtb` is given |
 | `-userland` | no           | yes                     | no             | yes    | no       |
-| `-bench`    | no           | yes                     | no             | no     | no       |
+| `-bench`    | no           | yes, with `-userland`   | no             | no     | yes, at the console |
+| `-check`    | no           | no                      | no             | no     | yes: `basic`, `et` |
 | `-set`      | yes          | no (the agent's config) | yes            | yes    | yes      |
 | `-i`        | yes          | no                      | yes            | yes    | yes      |
 | no kernel   | no           | no                      | no             | yes    | no       |
 
-`-bench` runs a script in the booted system, which needs a hook that
-only the agent's userland job installs; the ET-SoC-1's benchmarks are
-`etsoc1 -bench`.
+`-bench` with `-userland` runs a script in the booted system, which
+needs a hook that only the agent's userland job installs.  On the
+ET-SoC-1, which boots from a RAM disk, `-bench` types the benchmarks
+at the console after the `basic` profile's boot check.
 
 ## Adding a board
 
@@ -230,5 +247,4 @@ it, since the board's side would have to keep an image of its own (see
 
 `TODO.md` has what was left alone on purpose in this part: the agent
 serves only the board, the stanzas of `uboot` share nothing, `-list`
-does not check a stanza's keys, and the checks of `etsoc1`'s profile
-need that program.
+does not check a stanza's keys, and only the ET-SoC-1 has checks.

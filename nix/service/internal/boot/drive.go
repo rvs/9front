@@ -40,7 +40,9 @@ func (r *reader) stop() { r.once.Do(func() { close(r.done) }) }
 // it prints as soon as it does, and stops when both are done; started
 // waits for its start to end and returns its error, for an fn that
 // would not blame the boot for what the machine did not do.  The wait
-// of fn ends if the machine cannot start or ctx is done.
+// of fn ends if the machine cannot start or ctx is done.  The session
+// logs to the boot's Log, and waits for the boot's Timeout, if it has
+// them.
 //
 // The error is the machine's: it could not run the job, or would not
 // stop; failing that, fn's.  ok says whether the machine is at rest and
@@ -60,6 +62,10 @@ func Drive(ctx context.Context, m Machine, job Job, fn func(s *expect.Session, s
 	defer r.stop()
 	s := expect.New(r, b.Input)
 	defer s.Close()
+	s.Log = b.Log
+	if b.Timeout != 0 {
+		s.Timeout = b.Timeout
+	}
 	finished := make(chan struct{})
 	defer close(finished)
 	go func() {

@@ -25,8 +25,9 @@ type Target struct {
 	Firmware []byte // OpenSBI fw_jump.bin linked at FirmwareAddr
 	DTB      []byte // the device tree; made from Layout if empty
 	Layout   Layout // a job's BootArgs replace the layout's
-	// Out is the directory for the logs of a boot: sp.log, et-maxion.log
-	// and the device tree's source.  None are kept if it is empty.
+	// Out is the directory for the logs of a boot: console.log, sp.log,
+	// et-maxion.log and the device tree's source.  None are kept if it
+	// is empty.
 	Out string
 
 	// What the console must show for the kernel to pass or to fail; a
@@ -94,6 +95,7 @@ func (t *Target) Prepare(ctx context.Context, job boot.Job) (b *boot.Boot, err e
 		undo = append(undo, stop)
 	}
 	var elog io.Writer = io.Discard
+	var clog io.Writer
 	if t.Out != "" {
 		f, err := os.Create(filepath.Join(t.Out, "et-maxion.log"))
 		if err != nil {
@@ -101,6 +103,12 @@ func (t *Target) Prepare(ctx context.Context, job boot.Job) (b *boot.Boot, err e
 		}
 		elog = f
 		undo = append(undo, func() { f.Close() })
+		c, err := os.Create(filepath.Join(t.Out, "console.log"))
+		if err != nil {
+			return nil, err
+		}
+		clog = c
+		undo = append(undo, func() { c.Close() })
 	}
 	con.Discard()
 
@@ -135,6 +143,7 @@ func (t *Target) Prepare(ctx context.Context, job boot.Job) (b *boot.Boot, err e
 				undo[i]()
 			}
 		},
+		Log:     clog,
 		Timeout: timeout,
 		Linger:  linger,
 		Judge:   console.NewDirect(rules),

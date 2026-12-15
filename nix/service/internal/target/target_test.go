@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -60,7 +61,7 @@ func TestListHasTheBoardFirstAndTheStanzasByName(t *testing.T) {
 		}
 	}
 	// a stanza replaces a built-in target of its name
-	if want := "bvf:uboot et:etsoc1 odd:nonesuch qemu-arm64:qemu vm:qemu qemu-386:qemu qemu-amd64:qemu qemu-riscv64:qemu"; strings.Join(got, " ") != want {
+	if want := "bvf:uboot et:etsoc1 odd:nonesuch qemu-arm64:qemu vm:qemu qemu-386:qemu qemu-amd64:qemu qemu-riscv64:qemu etsoc1:etsoc1"; strings.Join(got, " ") != want {
 		t.Errorf("list %v, want %s", got, want)
 	}
 }
@@ -174,11 +175,8 @@ func TestETSoC1Stanza(t *testing.T) {
 		t.Errorf("target %+v", tg)
 	}
 	for _, tc := range []struct{ stanza, want string }{
-		{card, "firmware is required"},
 		{`"style":"etsoc1","console":"/dev/null","firmware":"` + fw + `"`, "host is required"},
 		{`"style":"etsoc1","host":"root@card","firmware":"` + fw + `"`, "console is required"},
-		{card + `,"firmware":"` + dir + `/nonesuch"`, "firmware"},
-		{card + `,"firmware":"` + fw + `","dtb":"` + dir + `/nonesuch"`, "dtb"},
 		{card + `,"firmware":"` + fw + `","harts":9`, "harts"},
 		{card + `,"firmware":"` + fw + `","cores":9`, "cores"},
 		{card + `,"firmware":"` + fw + `","fail":["("]`, "fail"},
@@ -187,6 +185,55 @@ func TestETSoC1Stanza(t *testing.T) {
 		_, err := Find(cfg, "et", nil, log)
 		if err == nil || !strings.Contains(err.Error(), "targets.et") || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want targets.et and %q", tc.stanza, err, tc.want)
+		}
+	}
+	// the images are read when the card is opened
+	for _, tc := range []struct{ stanza, want string }{
+		{card, "firmware is required"},
+		{card + `,"firmware":"` + dir + `/nonesuch"`, "firmware"},
+		{card + `,"firmware":"` + fw + `","dtb":"` + dir + `/nonesuch"`, "dtb"},
+	} {
+		cfg := load(t, "", `"et":{`+tc.stanza+`}`)
+		tg, err := Find(cfg, "et", nil, log)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.stanza, err)
+		}
+		_, _, err = tg.Open(false)
+		if err == nil || !strings.Contains(err.Error(), "targets.et") || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: open: err = %v, want targets.et and %q", tc.stanza, err, tc.want)
+		}
+	}
+}
+
+func TestETSoC1BuiltinIsTheLabsCard(t *testing.T) {
+	log := slog.New(slog.DiscardHandler)
+	cfg := load(t, "", "")
+	tg, err := Find(cfg, "etsoc1", map[string]string{"harts": "2"}, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tg.Style != "etsoc1" || tg.Lock != "" || !tg.Typed || tg.Bench == nil {
+		t.Errorf("target %+v", tg)
+	}
+	if _, _, err := tg.Open(false); err == nil || !strings.Contains(err.Error(), "firmware is required") {
+		t.Errorf("open without firmware: %v", err)
+	}
+	basic, err := tg.Checks("")
+	if err != nil || len(basic) != 1 || basic[0].Name != "boot" {
+		t.Errorf("default checks %v, %v", basic, err)
+	}
+	et, err := tg.Checks("et")
+	if err != nil || !slices.ContainsFunc(et, func(c boot.Check) bool { return c.Name == "smp" }) {
+		t.Errorf("et checks of two harts: %v", err)
+	}
+	keys, err := Keys(cfg, "etsoc1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"host": `"root@esperanto-soc5"`, "console": `"/dev/ttyUSB3"`, "sp": `"/dev/ttyUSB1"`, "out": `"etsoc1.out"`, "lock": `""`}
+	for _, k := range keys {
+		if w, ok := want[k.Name]; ok && k.Value != w {
+			t.Errorf("%s = %s, want %s", k.Name, k.Value, w)
 		}
 	}
 }

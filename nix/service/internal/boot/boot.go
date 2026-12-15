@@ -117,6 +117,9 @@ type Boot struct {
 	// Close frees what Prepare took, the console, a process, files.
 	// It is called once, whatever happened, after Stop.
 	Close func()
+	// Log, if not nil, is where the machine keeps what its console
+	// prints, besides the job's RawLog.
+	Log io.Writer
 
 	Timeout time.Duration // start to verdict
 	Linger  time.Duration // how long the console is read after the verdict, for a panic's dump
@@ -145,7 +148,7 @@ func Run(ctx context.Context, m Machine, job Job) (Report, error) {
 	lingered := func(at time.Duration) bool {
 		return j.Result().Verdict != console.Pending && at >= decidedAt+b.Linger
 	}
-	w, err := Watch(ctx, b.Console, func() error { return b.Start(ctx) }, job.RawLog, b.Timeout,
+	w, err := Watch(ctx, b.Console, func() error { return b.Start(ctx) }, tee(job.RawLog, b.Log), b.Timeout,
 		func(l console.Line) bool {
 			if j.Result().Verdict == console.Pending && j.Feed(l) {
 				decidedAt = l.At
@@ -167,4 +170,21 @@ func Run(ctx context.Context, m Machine, job Job) (Report, error) {
 	r.Lines = w.Lines
 	r.Healthy, r.Health, err = b.Stop(ctx)
 	return r, err
+}
+
+// tee is a writer to those of ws that are not nil, or nil.
+func tee(ws ...io.Writer) io.Writer {
+	var l []io.Writer
+	for _, w := range ws {
+		if w != nil {
+			l = append(l, w)
+		}
+	}
+	switch len(l) {
+	case 0:
+		return nil
+	case 1:
+		return l[0]
+	}
+	return io.MultiWriter(l...)
 }

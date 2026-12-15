@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 	"text/tabwriter"
+	"time"
 
 	"nixy/internal/bench"
 	"nixy/internal/boot"
@@ -25,12 +26,13 @@ func runBoot(args []string) error {
 	fs := flag.NewFlagSet("boot", flag.ExitOnError)
 	cfgPath := fs.String("config", "/etc/nixy/config.json", "configuration `file`")
 	name := fs.String("target", config.Board, "boot on `target`, one of those that -list shows")
-	list := fs.Bool("list", false, "list the targets of the configuration and their styles of boot, and exit")
+	list := fs.Bool("list", false, "list the targets of the configuration and their styles of boot, or with -check the profile's checks, and exit")
+	profile := fs.String("check", "", "run the checks of `profile` at the console, those named after the kernel or all, instead of judging it by markers; -list shows them")
 	rawPath := fs.String("raw", "", "write the job's console bytes to `file`")
 	bootArgs := fs.String("bootargs", "", "kernel command line instead of the target's")
 	recoverOnly := fs.Bool("recover", false, "only bring the target to rest: power-cycle the board into Linux, say")
 	userland := fs.String("userland", "", "boot on the root in `tarball`; the board's agent also runs its tests")
-	benchOut := fs.String("bench", "", "with -userland, run the benchmarks named instead of the tests, all if none are, and write the results to `file`.json")
+	benchOut := fs.String("bench", "", "run the benchmarks named instead of the tests, all if none are, and write the results to `file`.json: at the console, or with -userland on the root")
 	attach := fs.Bool("i", false, "give the console to the terminal, to type at, instead of judging it; ^] leaves")
 	set := map[string]string{}
 	help := false
@@ -47,11 +49,11 @@ func runBoot(args []string) error {
 		return nil
 	})
 	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "usage: nixy boot [flags] [kernel]\n       nixy boot -userland tarball -bench file.json kernel [bench ...]\n       nixy boot -list\n       nixy boot [-target name] -set help\n")
+		fmt.Fprintf(fs.Output(), "usage: nixy boot [flags] [kernel]\n       nixy boot -check profile [flags] kernel [check ...]\n       nixy boot [-userland tarball] -bench file.json [flags] kernel [bench ...]\n       nixy boot -list\n       nixy boot [-target name] -check profile -list\n       nixy boot [-target name] -set help\n")
 		fs.PrintDefaults()
 	}
 	fs.Parse(args)
-	if (fs.NArg() > 1 && *benchOut == "") || (*benchOut != "" && fs.NArg() < 1) {
+	if (fs.NArg() > 1 && *benchOut == "" && *profile == "") || ((*benchOut != "" || *profile != "") && fs.NArg() < 1 && !*list) {
 		fs.Usage()
 		os.Exit(2)
 	}
@@ -59,7 +61,7 @@ func runBoot(args []string) error {
 	if err != nil {
 		return err
 	}
-	if *list {
+	if *list && *profile == "" {
 		printList(os.Stdout, target.List(cfg))
 		return nil
 	}
@@ -75,22 +77,41 @@ func runBoot(args []string) error {
 	if err != nil {
 		return err
 	}
+	var checks []boot.Check
+	if *profile != "" {
+		if t.Checks == nil {
+			return fmt.Errorf("-check needs a target with checks: an etsoc1 one")
+		}
+		if checks, err = t.Checks(*profile); err != nil {
+			return err
+		}
+		if *list {
+			printChecks(os.Stdout, checks)
+			return nil
+		}
+		if checks, err = boot.SelectChecks(checks, fs.Args()[1:]); err != nil {
+			return err
+		}
+	}
+	atConsole := *benchOut != "" && *userland == "" && t.Bench != nil
 	switch {
 	case fs.NArg() == 0 && !*recoverOnly && !t.Kernel:
 		return fmt.Errorf("%s has no kernel of its own: name one", t.Name)
 	case *attach && !t.Typed:
 		return fmt.Errorf("-i needs a console to type at, and that of %s is not", t.Name)
-	case *attach && (*recoverOnly || *benchOut != "" || *rawPath != ""):
-		return fmt.Errorf("-i takes no -recover, -bench or -raw: the console is the terminal's")
+	case *attach && (*recoverOnly || *benchOut != "" || *rawPath != "" || *profile != ""):
+		return fmt.Errorf("-i takes no -recover, -bench, -check or -raw: the console is the terminal's")
+	case *profile != "" && (*recoverOnly || *benchOut != "" || *userland != ""):
+		return fmt.Errorf("-check takes no -recover, -bench or -userland")
 	case !*attach && !*recoverOnly && t.Attended != "":
 		return fmt.Errorf("%s needs -i: %s", t.Name, t.Attended)
 	case *bootArgs != "" && !t.BootArgs:
 		return fmt.Errorf("-bootargs cannot reach %s: set boot_args where it is configured, for an agent in its config", t.Name)
 	case *userland != "" && !t.Userland:
 		return fmt.Errorf("-userland needs a target that boots on a root: a qemu one, or the board through an agent")
-	case *benchOut != "" && *userland == "":
-		return fmt.Errorf("-bench needs -userland: the benchmarks run on the root")
-	case *benchOut != "" && !t.Script:
+	case *benchOut != "" && *userland == "" && !atConsole:
+		return fmt.Errorf("-bench needs -userland: the benchmarks of %s run on the root", t.Name)
+	case *benchOut != "" && !atConsole && !t.Script:
 		return fmt.Errorf("-bench needs a target that runs scripts: the board through an agent")
 	}
 	var bs []bench.Bench
@@ -106,7 +127,7 @@ func runBoot(args []string) error {
 		}
 		defer l.Close()
 	}
-	b, closeTarget, err := t.Open(*attach)
+	b, closeTarget, err := t.Open(*attach || checks != nil || atConsole)
 	if err != nil {
 		return err
 	}
@@ -154,6 +175,17 @@ func runBoot(args []string) error {
 	if *attach {
 		return console(ctx, b.(boot.Machine), j, t.Name)
 	}
+	if atConsole {
+		lines := bench.NewLines()
+		if err := runChecks(ctx, b.(boot.Machine), j, t.Bench(bs), tee(raw, lines)); err != nil {
+			return err
+		}
+		return bench.Save(os.Stdout, lines.Lines(), bs, t.Name, fs.Arg(0), *benchOut)
+	}
+	if checks != nil {
+		fmt.Printf("check profile: %s\n", *profile)
+		return runChecks(ctx, b.(boot.Machine), j, checks, raw)
+	}
 	r, err := b.Run(ctx, j)
 	for _, l := range r.Lines {
 		fmt.Printf("%9.3f %s\n", l.At.Seconds(), l.Text)
@@ -191,6 +223,55 @@ func console(ctx context.Context, m boot.Machine, job boot.Job, name string) err
 // kitty's keyboard, paste, focus and mouse modes, a hidden cursor, no
 // line wrap, the alternate screen.
 const resetTerminal = "\033[<u\033[?2048l\033[?2004l\033[?1004l\033[?1016l\033[?1006l\033[?1003l\033[?7h\033[?25h\033[?1049l"
+
+// runChecks boots job on m, runs checks at its console and reports
+// each; log, if not nil, gets the console.  The error says which checks
+// did not pass.
+func runChecks(ctx context.Context, m boot.Machine, job boot.Job, checks []boot.Check, log io.Writer) error {
+	start := time.Now()
+	pass, failed := 0, []string(nil)
+	_, err := boot.RunChecks(ctx, m, job, checks, log, func(r boot.Result) {
+		switch {
+		case r.Err == nil:
+			fmt.Printf("PASS %s (%v)\n", r.Name, time.Since(start).Round(time.Second))
+			pass++
+		case r.Err == boot.ErrNotRun:
+			fmt.Printf("SKIP %s\n", r.Name)
+			failed = append(failed, r.Name)
+		default:
+			fmt.Printf("FAIL %s: %v\n", r.Name, r.Err)
+			failed = append(failed, r.Name)
+		}
+	})
+	if err != nil {
+		return err
+	}
+	if failed != nil {
+		return fmt.Errorf("%d passed, failed or not run: %s", pass, strings.Join(failed, " "))
+	}
+	fmt.Printf("%d passed\n", pass)
+	return nil
+}
+
+// tee is a writer to those of ws that are not nil.
+func tee(ws ...io.Writer) io.Writer {
+	var l []io.Writer
+	for _, w := range ws {
+		if w != nil {
+			l = append(l, w)
+		}
+	}
+	return io.MultiWriter(l...)
+}
+
+// printChecks lists checks, for -check's -list.
+func printChecks(w io.Writer, checks []boot.Check) {
+	tw := tabwriter.NewWriter(w, 0, 8, 2, ' ', 0)
+	for _, c := range checks {
+		fmt.Fprintf(tw, "%s\t%s\n", c.Name, c.Doc)
+	}
+	tw.Flush()
+}
 
 // printList lists targets, with their styles, for -list.
 func printList(w io.Writer, targets []target.Info) {

@@ -62,7 +62,7 @@ jobs:
         run: |
           out="$RUNNER_TEMP/nixy-$GOOS-$GOARCH"
           mkdir "$out"
-          for c in nixy etsoc1 bench; do
+          for c in nixy bench; do
             go -C nix/service build -trimpath -o "$out/$c" "./cmd/$c"
           done
           tar -C "$RUNNER_TEMP" -czf "nixy-$GOOS-$GOARCH.tar.gz" "nixy-$GOOS-$GOARCH"

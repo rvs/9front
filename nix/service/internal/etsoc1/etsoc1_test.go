@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"errors"
-	"nixy/internal/bench"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +13,9 @@ import (
 	"testing"
 	"time"
 	"unsafe"
+
+	"nixy/internal/bench"
+	"nixy/internal/boot"
 )
 
 // With NIXY_FAKE_SSH set the test binary is ssh: it runs the command
@@ -161,7 +163,7 @@ func openPTY(t *testing.T) (*os.File, string) {
 
 var images = Images{Firmware: []byte("opensbi"), Kernel: []byte("9maxion"), DTB: []byte("dtb")}
 
-func names(rs []Result) string {
+func names(rs []boot.Result) string {
 	var s []string
 	for _, r := range rs {
 		v := "ok"
@@ -176,8 +178,8 @@ func names(rs []Result) string {
 func TestRunPasses(t *testing.T) {
 	f := newCard(t, "0", answers)
 	out := filepath.Join(f.dir, "out")
-	var reported []Result
-	rs, err := f.card.Run(context.Background(), images, ETChecks(Layout{Harts: 2}), out, func(r Result) { reported = append(reported, r) })
+	var reported []boot.Result
+	rs, err := f.card.Run(context.Background(), images, ETChecks(Layout{Harts: 2}), out, func(r boot.Result) { reported = append(reported, r) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +207,7 @@ func TestRunPasses(t *testing.T) {
 		t.Errorf("staging left %v", m)
 	}
 	log, _ := os.ReadFile(filepath.Join(out, "console.log"))
-	if !strings.Contains(string(log), "OpenSBI v1.9") || !strings.Contains(string(log), "[etsoc1: fpswitch: PASS]") {
+	if !strings.Contains(string(log), "OpenSBI v1.9") || !strings.Contains(string(log), "[check fpswitch: PASS]") {
 		t.Errorf("console log %q", log)
 	}
 	elog, _ := os.ReadFile(filepath.Join(out, "et-maxion.log"))
@@ -274,11 +276,11 @@ func TestPattern(t *testing.T) {
 
 func TestSelect(t *testing.T) {
 	all := ETChecks(Layout{Harts: 4})
-	r, err := Select(all, []string{"smp", "boot", "rtc"})
+	r, err := boot.SelectChecks(all, []string{"smp", "boot", "rtc"})
 	if err != nil || len(r) != 3 || r[0].Name != "boot" || r[1].Name != "smp" || r[2].Name != "rtc" {
 		t.Errorf("%v %v", r, err)
 	}
-	if _, err := Select(all, []string{"mxp"}); err == nil {
+	if _, err := boot.SelectChecks(all, []string{"mxp"}); err == nil {
 		t.Error("selected mxp")
 	}
 	for _, c := range ETChecks(Layout{}) {
@@ -376,7 +378,7 @@ func TestChecksFor(t *testing.T) {
 	if et[0].Doc == basic[0].Doc {
 		t.Error("the et boot check is the basic one")
 	}
-	if _, err := ChecksFor(l, "all"); err == nil || !strings.Contains(err.Error(), "no etsoc1 check profile all") {
+	if _, err := ChecksFor(l, "all"); err == nil || !strings.Contains(err.Error(), "no check profile all") {
 		t.Errorf("%v", err)
 	}
 }

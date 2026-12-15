@@ -1,8 +1,15 @@
 package main
 
 import (
+	"bufio"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
+	"time"
+	"unsafe"
 
 	"nixy/internal/target"
 )
@@ -17,5 +24,76 @@ func TestPrintListAligns(t *testing.T) {
 		"qemu-riscv64  qemu   QEMU of riscv64\n"
 	if got := b.String(); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
+// fakeCard is an ET-SoC-1 card for nixy boot: ssh is sh here, et-maxion
+// a script that marks the card booted, and the Maxion's console a pty
+// whose kernel prints its boot and runs a shell that echoes each line.
+func fakeCard(t *testing.T) (dir, console string) {
+	dir = t.TempDir()
+	m, err := os.OpenFile("/dev/ptmx", os.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		t.Skipf("no ptys: %v", err)
+	}
+	t.Cleanup(func() { m.Close() })
+	var unlock int32
+	if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, m.Fd(), syscall.TIOCSPTLCK, uintptr(unsafe.Pointer(&unlock))); e != 0 {
+		t.Fatal(e)
+	}
+	var n uint32
+	if _, _, e := syscall.Syscall(syscall.SYS_IOCTL, m.Fd(), syscall.TIOCGPTN, uintptr(unsafe.Pointer(&n))); e != 0 {
+		t.Fatal(e)
+	}
+	files := map[string]string{
+		"ssh":       "#!/bin/sh\neval \"cmd=\\${$#}\"\nexec sh -c \"$cmd\"\n",
+		"et-maxion": "#!/bin/sh\ncase $1 in\nboot)\n\techo 'started entry=0x8004200000'\n\techo 'status=0 latency=1 us'\n\ttouch " + dir + "/booted ;;\nesac\n",
+		"fw":        "FW",
+		"dtb":       "DTB",
+	}
+	for f, s := range files {
+		if err := os.WriteFile(filepath.Join(dir, f), []byte(s), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	go func() {
+		for {
+			if _, err := os.Stat(filepath.Join(dir, "booted")); err == nil {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		m.WriteString("OpenSBI v1.9\r\nbootargs is (tcp, tls, il, local!device)[]\r\n")
+		in := bufio.NewReader(m)
+		for {
+			line, err := in.ReadString('\r')
+			if err != nil {
+				return
+			}
+			m.WriteString(strings.TrimSuffix(line, "\r") + "\r\n% ")
+		}
+	}()
+	return dir, "/dev/pts/" + strconv.Itoa(int(n))
+}
+
+func TestBootRunsTheChecksOfTheBuiltinCard(t *testing.T) {
+	dir, console := fakeCard(t)
+	out := filepath.Join(dir, "out")
+	raw := filepath.Join(dir, "raw")
+	err := runBoot([]string{"-config", filepath.Join(dir, "none.json"), "-target", "etsoc1",
+		"-set", "host=root@card", "-set", "ssh=" + filepath.Join(dir, "ssh"), "-set", "console=" + console,
+		"-set", "sp=", "-set", "firmware=" + filepath.Join(dir, "fw"), "-set", "dtb=" + filepath.Join(dir, "dtb"),
+		"-set", `busy=["no-workload-` + strconv.Itoa(os.Getpid()) + `"]`, "-set", "type_delay=1us",
+		"-set", "timeout=10s", "-set", "out=" + out,
+		"-check", "basic", "-raw", raw, filepath.Join(dir, "fw")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{raw, filepath.Join(out, "console.log")} {
+		b, _ := os.ReadFile(f)
+		if !strings.Contains(string(b), "bootargs is") || !strings.Contains(string(b), "[check boot: PASS]") {
+			t.Errorf("%s: %q", f, b)
+		}
 	}
 }

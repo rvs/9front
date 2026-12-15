@@ -66,10 +66,11 @@ each would take:
 - **Userland and scripts beyond the board.**  `-userland` boots QEMU on the
   root and judges by the prompt; the board's agent also serves the root
   over 9P and runs a hook that prints `NIXY-TESTS-PASS`.  A script
-  (`-bench`) therefore only runs on the board, and the ET-SoC-1 boots
-  from a RAM disk and takes no root.  The checks of `etsoc1`'s profile
-  need the program: `boot.Drive` can give any style that has an
-  `Input` to a test that types, but `nixy boot` only judges by markers.
+  (`-bench -userland`) therefore only runs on the board; the ET-SoC-1
+  boots from a RAM disk, takes no root, and gets its benchmarks typed
+  at the console.  Only `etsoc1` has profiles of checks (`-check`):
+  `boot.RunChecks` runs on any style that has an `Input`, and the QEMU
+  ones could have the checks of `internal/kcheck` that `qtest` runs.
 - **Stanzas of `uboot` share nothing.**  Each is a whole board: its own
   staging account, ssh key, known hosts, power unit and serial port.  Two
   boards on one host want two units of `bvf-power@.service` and two
@@ -172,8 +173,8 @@ each would take:
   `root-riscv64-<sha>`; the comment of the `executor` package says that
   `Recover` runs after every restart, and the code runs it only if a job was
   running; the retry path updates the check run before it saves, the opposite
-  of `finish`; and `etsoc1` does not keep two runs apart (both write
-  `etsoc1.out/`) and leaves the cores out of reset after a boot that failed.
+  of `finish`; and the built-in `etsoc1` target does not keep two runs
+  apart (both write `etsoc1.out/`, and it has no lock) and leaves the cores out of reset after a boot that failed.
 
 ## Carried until `et` has them
 
