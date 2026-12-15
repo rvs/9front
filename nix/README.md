@@ -103,6 +103,9 @@ is nothing to test, the lab says so in a reply.
     controller, a userland job by hand.
   - `nixy 9p dir`: the 9P file server for the board's root
     (`internal/rootfs`: plain 9P2000, one request at a time).
+  - `nixy build [-C dir] ARCH amd64.tar.gz`: builds an architecture's
+    userland and kernels in an amd64 QEMU guest, as `kernel.yml` does
+    (see "QEMU").
   - `etsoc1 -firmware fw_jump.bin [-profile et] kernel [check ...]`
     (`cmd/etsoc1`): boots 9maxion on an ET-SoC-1 card's Maxion cores
     and tests it on its console (see below).
@@ -183,15 +186,26 @@ The CI tests the kernels on QEMU with the Go tests of `service/qtest`:
 the smoke tests of 386, amd64, arm64 and riscv64, and the machines of
 the RISC-V kernel tests (device trees, harts, RAM banks, PCIe, the
 Maxion).  The CI's shell and Tcl scripts that did it are gone;
-`.github/ci/qemu` stays as the launcher that a developer runs and that
-`build.sh` boots the amd64 build guest with.  It boots the binaries at
-the top of a checkout, with its `.github/ci/cpu.nvram`: `-386`,
-`-amd64`, `-arm64` or `-riscv64`, `-smp n`, `-cpuwait`, `-nonet`, `-vga`,
-`-kitty` or `-kitty-uart`, `-emu` and `-x [n]`, and the environment
-`ROOT`, `KERNEL`, `MEM`, `SMP`, `SERIAL` and `SERVICE`.  `qemu.Boot` starts the same machine from
-Go, and `TestLauncher` in `internal/qemu` runs the launcher with a QEMU
-that writes its arguments out and fails if `Boot`'s differ, for every
-architecture, with and without KVM.
+`.github/ci/qemu` stays as the launcher that a developer runs.  It boots
+the binaries at the top of a checkout, with its `.github/ci/cpu.nvram`:
+`-386`, `-amd64`, `-arm64` or `-riscv64`, `-smp n`, `-cpuwait`,
+`-nonet`, `-vga`, `-kitty` or `-kitty-uart`, `-emu` and `-x [n]`, and
+the environment `ROOT`, `KERNEL`, `MEM`, `SMP`, `SERIAL` and `SERVICE`.
+`qemu.Boot` starts the same machine from Go, and `TestLauncher` in
+`internal/qemu` runs the launcher with a QEMU that writes its arguments
+out and fails if `Boot`'s differ, for every architecture, with and
+without KVM.
+
+`nixy build ARCH amd64.tar.gz` builds an architecture's userland and
+kernels, as `kernel.yml` does for each, at the top of a fresh checkout
+or in `-C dir`: it makes the checkout a root with the amd64 binaries of
+the seed tarball (`kernel.yml`'s is the latest release's), boots it with
+`qemu.Boot` as an amd64 cpu server that runs `buildarch ARCH`, with a
+CPU per host CPU (`-smp`) and so a mk job each, and packs
+the products as `ARCH.tar.gz`.  A guest that prints nothing for 10
+minutes (`-idle`), panics or stops is killed, and the build is tried
+once more after `git reset --hard` and `git clean -ffdx`; so the seed
+must be outside the checkout.  A build that fails is not tried again.
 
 From `nix/service`:
 

@@ -95,23 +95,20 @@ each would take:
   they would be a step of the smoke job, which has the roots, with
   `-run '^TestBootTarget'`: a change of `smoke.yml`, which is the owner's.
 
-### The CI keeps a shell launcher and `build.sh`
+### The CI keeps a shell launcher
 
 The smoke tests and the kernel tests are Go tests (`service/qtest`), run by
-`smoke.yml`.  What stays in `.github/ci` is shell:
+`smoke.yml`, and `kernel.yml` builds with `nixy build`.  Left:
 
-- `qemu`, the launcher a developer runs, with VGA, kitty, the emulator and
-  `-x`.  `qemu.Boot` makes the command that the CI needs and `TestLauncher`
-  fails if the two differ, but only for what the CI uses; a Go launcher with
-  every option would be what phase 2 deleted.
-- `build.sh`, which boots the amd64 build guest with the launcher and waits
-  under `expect` for `BATCH-PASS`; `kernel.yml` installs `expect` for it.  It
-  could start `qemu.Boot` and wait as `TestSmoke` does.  It is a build, not
-  a test, and has no false green, so it was not done.
+- `.github/ci/qemu`, the launcher a developer runs, with VGA, kitty, the
+  emulator and `-x`, is shell.  `qemu.Boot` makes the command that the CI
+  needs and `TestLauncher` fails if the two differ, but only for what the CI
+  uses; a Go launcher with every option would be what phase 2 deleted.
 - No workflow runs `go vet ./... && go test ./...` in `service`, so
-  `TestLauncher`, which holds `Boot` to the launcher, and the rest of the
-  module's tests run where somebody runs them.  The CI runs only
-  `go test ./qtest`.  A workflow for the module is small.
+  `TestLauncher`, which holds `Boot` to the launcher, `nixy build`'s test of
+  how it reads the console, and the rest of the module's tests run where
+  somebody runs them.  The CI runs only `go test ./qtest`.  A workflow for the
+  module is small.
 
 ## Found, not fixed
 
@@ -124,7 +121,7 @@ The smoke tests and the kernel tests are Go tests (`service/qtest`), run by
   checkout four times.  If storage matters, `retention-days` is the knob: the
   smoke tests download the roots in the same run, and the controller
   downloads a job's artifact once and keeps it until the job is over.
-- A build that stops making progress is not stopped, and it happens.  In run
+- A build stops making progress now and then.  In run
   49222054640 (`nixy` at 298fd02ae) seven builds finished in 351 to 443 s,
   while `build (arm)` and `build (riscv64)` were still in the step `Build ARCH
   userland and kernels` after 49 minutes.  `smoke` and `release` need all nine
@@ -137,12 +134,11 @@ The smoke tests and the kernel tests are Go tests (`service/qtest`), run by
   14`, printed by the guest while it made the boot file system; it was
   killed after 15 minutes, and the second try took 3 min 26 s.  The guest is
   the amd64 bootstrap of the latest release, so the series' sources are
-  compiled in it and not run, and the fixes are not the cause.  The `expect`
-  of `build.sh` has no timeout, and the builds on GitHub take 5 to 11 minutes
-  (386, the longest, 630 s).  A limit of 45 minutes on the job is four times
-  the longest build, and bounds the loss; a watchdog in `build.sh` (a timeout
-  on the `expect`, kill the guest, try once more) would make a hang cost
-  minutes, and the run would finish.
+  compiled in it and not run, and the fixes are not the cause.  Why the guest
+  hangs is not known.  `nixy build`, the build step since it replaced
+  `build.sh`, kills a guest that prints nothing for 10 minutes and builds
+  once more from a clean checkout, so a hang costs 10 minutes and a build,
+  where it cost the run; two hangs in one job still fail it.
 - A GitHub failure at report time loses the verdict.  `finish` in
   `internal/controller/runner.go` saves the job as done and then
   reports to GitHub; if that fails, the `unreported` event is logged and
@@ -236,14 +232,12 @@ Not code, or code that is waiting for a decision:
   architecture builds, so the other maintainers of `et` may want to see it
   first.  After `et` takes them, a rebase drops the three commits (see the
   section above).
-- **A time limit for the build job in `kernel.yml`, or a watchdog in
-  `build.sh`.**  The limit is `timeout-minutes: 180` now, and the builds on
-  GitHub take 5.5 to 10.5 minutes; `timeout-minutes: 45` would stop a hung
-  build after four times the longest one (see the build that hangs, above;
-  run 49222054640 had two).  The watchdog is better, since a stopped build
-  still fails the run: it is a timeout on the `expect` of `build.sh`, which
-  kills the guest and starts it again once.  Both are CI files, which the
-  owner reviews, so neither was changed.
+- **A time limit for the build job in `kernel.yml`.**  The limit is
+  `timeout-minutes: 180` now, and the builds on GitHub take 5.5 to 10.5
+  minutes.  The watchdog of `nixy build` stops a guest that goes quiet (see
+  the build that hangs, above), not one that keeps printing; two tries and
+  10 minutes of quiet each make 45 minutes a limit that a working build
+  does not reach.  It is the owner's file, so it was not changed.
 - **A window for a job with userland on the real BeagleV-Fire.**  What this
   series changed on that path (the CI's packing of the root, the agent's
   unpacking, `nixy 9p` instead of the old 9P server, the rename to `nixy`)

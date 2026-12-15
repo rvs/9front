@@ -1,6 +1,6 @@
-// Nixy boots kernels on the machines of a lab: kernels that GitHub
-// Actions builds, on the BeagleV-Fire, with the results reported as
-// check runs, and local kernels on any target.
+// Nixy builds kernels and boots them on the machines of a lab: kernels
+// that GitHub Actions builds, on the BeagleV-Fire, with the results
+// reported as check runs, and local kernels on any target.
 //
 //	nixy boot [-config file] [-target name] [-raw file] kernel
 //	nixy boot [-config file] [-target name] -recover
@@ -10,6 +10,7 @@
 //	nixy agent [-config file]
 //	nixy remote [-config file]
 //	nixy 9p [-listen addr] [-v] dir
+//	nixy build [-C dir] [-idle d] arch amd64.tar.gz
 //
 // boot boots a kernel on a target and prints its console and the
 // verdict.  The default target, bvf, is the lab's BeagleV-Fire, which
@@ -22,6 +23,10 @@
 // through which the controller reaches it.  With agent set in the
 // configuration, boot and serve use the board through the agent.  9p
 // serves the board's root.
+//
+// build rebuilds an architecture's userland and kernels in an amd64
+// QEMU guest booted on a checkout, and packs them as arch.tar.gz, the
+// tarball that kernel.yml uploads.
 //
 // The module's other programs, in cmd, are etsoc1, which boots
 // 9maxion on an ET-SoC-1 card's Maxion cores and tests it there, and
@@ -52,6 +57,8 @@ func main() {
 		err = remote(os.Args[2:])
 	case "9p":
 		err = serveRoot(os.Args[2:])
+	case "build":
+		err = runBuild(os.Args[2:])
 	default:
 		usage()
 	}
@@ -62,6 +69,6 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintf(os.Stderr, "usage: nixy boot|serve|plan|agent|remote|9p [flags] ...\n")
+	fmt.Fprintf(os.Stderr, "usage: nixy boot|serve|plan|agent|remote|9p|build [flags] ...\n")
 	os.Exit(2)
 }

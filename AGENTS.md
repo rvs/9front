@@ -3,13 +3,14 @@
 ## Build environment
 
 Build and test the way CI does (`.github/workflows/kernel.yml` and
-`smoke.yml`): `.github/ci/build.sh ARCH amd64.tar.gz`, with the
-`amd64.tar.gz` seed from the latest release, then pack the root as the
-step "Pack the root" of `kernel.yml` does, and run the Go tests in
-`nix/service`: `go test ./qtest -strict -root DIR` for the kernel tests
-and `-roots DIR` for the smoke tests (see `nix/README.md`, "QEMU").
-`build.sh` writes into the tree it runs in, so run it in a fresh,
-disposable checkout.  Do not skip building.
+`smoke.yml`): `nixy build ARCH amd64.tar.gz` (`go build ./cmd/nixy` in
+`nix/service`), with the `amd64.tar.gz` seed from the latest release
+outside the checkout, then pack the root as the step "Pack the root" of
+`kernel.yml` does, and run the Go tests in `nix/service`: `go test
+./qtest -strict -root DIR` for the kernel tests and `-roots DIR` for the
+smoke tests (see `nix/README.md`, "QEMU").  `nixy build` writes into the
+checkout it runs in, and cleans it with `git clean -ffdx` to try again,
+so run it in a fresh, disposable checkout.  Do not skip building.
 
 ## Coding standard
 

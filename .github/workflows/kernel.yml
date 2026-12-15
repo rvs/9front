@@ -27,10 +27,15 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: nix/service/go.mod
+          cache: false
+
       - name: Install QEMU and enable KVM
         run: |
           sudo apt-get update -q
-          sudo apt-get install -qy --no-install-recommends qemu-system-x86 expect gh
+          sudo apt-get install -qy --no-install-recommends qemu-system-x86 gh
           if [ -e /dev/kvm ]; then
             echo "KERNEL==\"kvm\", OWNER=\"$(id -u)\", MODE=\"0600\"" | sudo tee /etc/udev/rules.d/99-kvm.rules
             sudo udevadm control --reload-rules
@@ -46,8 +51,11 @@ jobs:
           gh release download --repo "$GITHUB_REPOSITORY" \
             --pattern amd64.tar.gz --dir "$RUNNER_TEMP"
 
+      # nixy goes outside the checkout, which a second try cleans.
       - name: Build ${{ matrix.arch }} userland and kernels
-        run: .github/ci/build.sh '${{ matrix.arch }}' "$RUNNER_TEMP/amd64.tar.gz"
+        run: |
+          go -C nix/service build -o "$RUNNER_TEMP/nixy" ./cmd/nixy
+          "$RUNNER_TEMP/nixy" build '${{ matrix.arch }}' "$RUNNER_TEMP/amd64.tar.gz"
 
       # tar preserves executable modes, unlike uploading loose binaries.
       - name: Upload binaries
