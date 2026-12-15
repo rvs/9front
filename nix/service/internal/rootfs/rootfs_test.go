@@ -125,7 +125,7 @@ func TestReadFiles(t *testing.T) {
 		t.Errorf("read %q", got)
 	}
 	st := c.stat(1)
-	if st.name != "termrc" || st.length != 8 || st.mode != 0644 || st.uid != "bvflab" || st.gid != "bvflab" {
+	if st.name != "termrc" || st.length != 8 || st.mode != 0644 || st.uid != "nixy" || st.gid != "nixy" {
 		t.Errorf("stat %+v", st)
 	}
 	if root := c.stat(0); root.name != "/" || root.mode&dmdir == 0 || root.qid.typ != 0x80 {

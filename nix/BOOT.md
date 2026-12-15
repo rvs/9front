@@ -90,7 +90,7 @@ name each, with a `style` and the keys of that style:
                "console": "/dev/ttyUSB3", "sp": "/dev/ttyUSB1",
                "firmware": "/srv/fw_jump.bin", "harts": 4},
         "bvf2": {"style": "uboot", "serial": "/dev/ttyUSB5",
-                 "board_host": "bvflab@10.45.0.61",
+                 "board_host": "nixy@10.45.0.61",
                  "power_unit": "bvf2-power@%s.service"}
       }
     }

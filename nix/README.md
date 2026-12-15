@@ -1,16 +1,14 @@
 # nixy
 
 This is the former bvf-lab tool. Its executable is named `nixy`, not
-`nix`, which is the Nix package manager's: the two are unrelated. The
-existing bvf-lab service, account, configuration paths, and retest
-command retain their names for compatibility. Check the destination
-before installing: the setup scripts use `/usr/local/bin/nixy`. The
-controller installer refuses to overwrite a different file there,
-including an older version of this program; inspect and replace it
-deliberately when upgrading. Before the rename the program was
-installed as `/usr/local/bin/nix`: the installers leave that file,
-which may be another program's, and the units no longer run it; remove
-it by hand once they run `nixy`.
+`nix`, which is the Nix package manager's: the two are unrelated. Check
+the destination before installing: the setup scripts use
+`/usr/local/bin/nixy`. The controller installer refuses to overwrite a
+different file there, including an older version of this program;
+inspect and replace it deliberately when upgrading. Before the rename
+the program was installed as `/usr/local/bin/nix`: the installers leave
+that file, which may be another program's, and the units no longer run
+it; remove it by hand once they run `nixy`.
 
 Boots the riscv64 kernels that the `kernel.yml` workflow of a GitHub
 repository builds on a BeagleV-Fire, and reports each as a check run on
@@ -62,10 +60,10 @@ files with the build's products unpacked over them, the root that the
 smoke tests (`service/qtest`) boot.  So the agent needs neither git nor
 GitHub.  The agent
 
-1. unpacks it into `/var/lib/bvf-lab/userland/roots/<job>`, and adds a
+1. unpacks it into `/var/lib/nixy/userland/roots/<job>`, and adds a
    hook at the end of `rc/bin/termrc.local`,
-2. points `/var/lib/bvf-lab/userland/root` at it, which `nixy 9p`
-   serves on 10.45.0.1:564 (`bvf-lab-9p.socket`, 9P2000, no
+2. points `/var/lib/nixy/userland/root` at it, which `nixy 9p`
+   serves on 10.45.0.1:564 (`nixy-9p.socket`, 9P2000, no
    authentication),
 3. boots the kernel with `nobootprompt=tcp fs=10.45.0.1 auth=10.45.0.1
    user=glenda service=terminal`.  The kernel gets an address by DHCP
@@ -83,7 +81,7 @@ symlinks in a tree cannot reach anything outside it; its sandbox shows
 it only the userland directory besides.
 
 A trusted user (OWNER, MEMBER, COLLABORATOR) can comment
-`/bvf-lab retest` on a pull request to test its head again; if there
+`/nixy retest` on a pull request to test its head again; if there
 is nothing to test, the lab says so in a reply.
 
 ## Layout
@@ -96,7 +94,7 @@ is nothing to test, the lab says so in a reply.
   - `nixy agent`: the agent; `nixy remote` is its ssh command.
   - `nixy boot kernel`: boots a local kernel and prints the console;
     on the controller it goes through the agent.  On aifoundry1 stop
-    `bvf-lab-agent` first, since both use the board.
+    `nixy-agent` first, since both use the board.
   - `nixy boot -target NAME kernel` and `nixy boot -list`: the same on
     another machine of the configuration, a QEMU, an ET-SoC-1 card or
     another U-Boot board (see `BOOT.md`).
@@ -123,12 +121,12 @@ is nothing to test, the lab says so in a reply.
 
 The agent reaches the board's staging account with its own key and
 checks the board's ssh host key.  `install-board.sh` wants `lab.pub`
-beside it, a copy of the agent's `/etc/bvf-lab/board_ed25519.pub`
+beside it, a copy of the agent's `/etc/nixy/board_ed25519.pub`
 (which the host's `install.sh` makes); no installer writes
-`/etc/bvf-lab/board_known_hosts`, so once the board is set up, record
+`/etc/nixy/board_known_hosts`, so once the board is set up, record
 its key on aifoundry1:
 
-    ssh-keyscan -t ed25519 10.45.0.60 >/etc/bvf-lab/board_known_hosts
+    ssh-keyscan -t ed25519 10.45.0.60 >/etc/nixy/board_known_hosts
 
 Build: `cd service && CGO_ENABLED=0 go build ./cmd/nixy`, then install
 the binary as `/usr/local/bin/nixy` on aifoundry1.  `go build
@@ -136,7 +134,7 @@ the binary as `/usr/local/bin/nixy` on aifoundry1.  `go build
 not installed there: they run where the card is, and where the results
 are.
 
-An agent's `/etc/bvf-lab/config.json` from before the CI packed the
+An agent's `/etc/nixy/config.json` from before the CI packed the
 root names a `userland_source`, now an unknown setting that stops the
 agent: remove it.  The host's `install.sh` removes the file when that is
 all it holds.
@@ -361,10 +359,10 @@ repository permissions:
 Install it on the repository only, generate a private key, and give
 it to the controller's `install.sh`.  Then, on the controller:
 
-    vi /etc/bvf-lab/config.json     # app_id, kernel
-    sudo -u bvflab -H nixy plan  # check credentials and the plan
-    systemctl enable --now bvf-lab
-    journalctl -fu bvf-lab
+    vi /etc/nixy/config.json     # app_id, kernel
+    sudo -u nixy -H nixy plan  # check credentials and the plan
+    systemctl enable --now nixy
+    journalctl -fu nixy
 
 `config.json` needs `repo`, `app_id` (the client ID or the app ID) and
 `kernel` (the kernel's path in the tarball, e.g. `riscv64/9bvf`), and
@@ -381,19 +379,19 @@ artifact holds a given kernel, and prints the check runs it receives:
     fakegh /tmp/9bvf10 &      # listens on 127.0.0.1:8099
     # config.json with "api_url": "http://127.0.0.1:8099", "app_id": "1",
     # "installation_id": 1, any RSA key as private_key, its own state_dir
-    sudo -u bvflab nixy serve -config dry.json
+    sudo -u nixy nixy serve -config dry.json
 
 ## Files
 
-- Controller, `/var/lib/bvf-lab/state.json`: jobs; delete it to forget
+- Controller, `/var/lib/nixy/state.json`: jobs; delete it to forget
   them (commits already reported are not reported again).
-- Controller, `/var/lib/bvf-lab/logs/`: raw and timestamped console of
+- Controller, `/var/lib/nixy/logs/`: raw and timestamped console of
   each job.
-- Agent, `/var/lib/bvf-lab/spool/`: submitted jobs, kept for a week,
+- Agent, `/var/lib/nixy/spool/`: submitted jobs, kept for a week,
   and the board's health.
-- Agent, `/var/lib/bvf-lab/userland/`: `roots/<job>` and the served
+- Agent, `/var/lib/nixy/userland/`: `roots/<job>` and the served
   `root` link.
-- Where `nixy boot` runs, `/var/lib/bvf-lab/lock`: held while a boot or the
+- Where `nixy boot` runs, `/var/lib/nixy/lock`: held while a boot or the
   service uses the board; `lock-NAME` for another target that is hardware,
   and `NAME/`, the logs of the last boot of an ET-SoC-1 target.
 - On the board, `/boot/firmware/bvf/`: the staged kernel, the device tree

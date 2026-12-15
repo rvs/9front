@@ -156,14 +156,14 @@ var scenarios = []struct {
 		w.poll()
 		w.step()
 		w.forget()
-		w.gh.issueCmts = []github.Comment{comment(100, 5, "/bvf-lab retest", "MEMBER")}
+		w.gh.issueCmts = []github.Comment{comment(100, 5, "/nixy retest", "MEMBER")}
 		w.poll()
 		w.step()
 	}},
 	{"retest-refused", func(w *world) {
 		w.gh.issueCmts = []github.Comment{
-			comment(100, 77, "/bvf-lab retest", "MEMBER"),
-			comment(101, 77, "/bvf-lab retest", "NONE"),
+			comment(100, 77, "/nixy retest", "MEMBER"),
+			comment(101, 77, "/nixy retest", "NONE"),
 		}
 		w.poll()
 		w.poll()
@@ -174,7 +174,7 @@ var scenarios = []struct {
 		w.step()
 		w.forget()
 		w.gh.failReaction = errors.New("403 Forbidden")
-		w.gh.issueCmts = []github.Comment{comment(100, 5, "/bvf-lab retest", "MEMBER")}
+		w.gh.issueCmts = []github.Comment{comment(100, 5, "/nixy retest", "MEMBER")}
 		w.poll()
 		w.step()
 	}},
@@ -183,7 +183,7 @@ var scenarios = []struct {
 		w.prRun(1, "abc", 5)
 		w.poll()
 		w.step()
-		w.gh.issueCmts = []github.Comment{comment(100, 5, "/bvf-lab retest", "OWNER")}
+		w.gh.issueCmts = []github.Comment{comment(100, 5, "/nixy retest", "OWNER")}
 		w.poll()
 	}},
 	{"no-build", func(w *world) {

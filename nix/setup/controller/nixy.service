@@ -1,32 +1,29 @@
 [Unit]
-Description=BeagleV-Fire lab agent: boot kernels submitted by the controller
+Description=nixy controller: test CI kernels and report check runs
 Wants=network-online.target
 After=network-online.target
 
 [Service]
-User=bvflab
-Group=bvflab
-SupplementaryGroups=dialout
-ExecStart=/usr/local/bin/nixy agent
+User=nixy
+Group=nixy
+ExecStart=/usr/local/bin/nixy serve
 Restart=on-failure
 RestartSec=30s
-TimeoutStopSec=1min
-KillSignal=SIGTERM
+TimeoutStopSec=2min
 
-StateDirectory=bvf-lab
+StateDirectory=nixy
 StateDirectoryMode=0750
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
+PrivateDevices=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-DevicePolicy=closed
-DeviceAllow=char-ttyUSB rw
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 
 [Install]
 WantedBy=multi-user.target

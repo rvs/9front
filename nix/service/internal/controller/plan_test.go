@@ -17,7 +17,7 @@ func policy() Policy {
 		Repo:          "aifoundry-org/9front",
 		AllowForks:    true,
 		MaxAge:        72 * time.Hour,
-		RetestCommand: "/bvf-lab retest",
+		RetestCommand: "/nixy retest",
 		Trusted:       []string{"OWNER", "MEMBER", "COLLABORATOR"},
 	}
 }
@@ -163,11 +163,11 @@ func TestRetest(t *testing.T) {
 	runs := []github.Run{pr(2, "b2", 5, false, time.Hour)}
 	prs := []github.PullRequest{{Number: 5, HeadSHA: "b2"}, {Number: 6, HeadSHA: "zz"}}
 	cs := []github.Comment{
-		comment(100, 5, "/bvf-lab retest", "MEMBER"),
-		comment(101, 5, "/bvf-lab retest", "NONE"),
-		comment(102, 5, "please /bvf-lab retest", "OWNER"),
-		comment(103, 6, "/bvf-lab retest\nthanks", "OWNER"),
-		comment(104, 7, "/bvf-lab retest", "OWNER"),
+		comment(100, 5, "/nixy retest", "MEMBER"),
+		comment(101, 5, "/nixy retest", "NONE"),
+		comment(102, 5, "please /nixy retest", "OWNER"),
+		comment(103, 6, "/nixy retest\nthanks", "OWNER"),
+		comment(104, 7, "/nixy retest", "OWNER"),
 	}
 	got := Plan(runs, prs, cs, st, policy(), now)
 	if keys(got.New) != "retest:100" {

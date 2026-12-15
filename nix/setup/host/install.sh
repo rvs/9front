@@ -12,29 +12,29 @@ ssh-ed25519\ *) ;;
 esac
 
 # service user; dialout for the UART; a shell for the forced command
-getent group bvflab >/dev/null || groupadd --system bvflab
-getent passwd bvflab >/dev/null || useradd --system --gid bvflab --groups dialout \
-	--home-dir /var/lib/bvf-lab --no-create-home --shell /bin/sh bvflab
-usermod --shell /bin/sh bvflab
-install -d -o root -g bvflab -m 0750 /etc/bvf-lab
-install -d -o bvflab -g bvflab -m 0750 /var/lib/bvf-lab
+getent group nixy >/dev/null || groupadd --system nixy
+getent passwd nixy >/dev/null || useradd --system --gid nixy --groups dialout \
+	--home-dir /var/lib/nixy --no-create-home --shell /bin/sh nixy
+usermod --shell /bin/sh nixy
+install -d -o root -g nixy -m 0750 /etc/nixy
+install -d -o nixy -g nixy -m 0750 /var/lib/nixy
 
 # key for the board's staging account
-if [ ! -e /etc/bvf-lab/board_ed25519 ]; then
-	ssh-keygen -q -t ed25519 -N '' -C nixy -f /etc/bvf-lab/board_ed25519
+if [ ! -e /etc/nixy/board_ed25519 ]; then
+	ssh-keygen -q -t ed25519 -N '' -C nixy -f /etc/nixy/board_ed25519
 fi
-chgrp bvflab /etc/bvf-lab/board_ed25519
-chmod 0640 /etc/bvf-lab/board_ed25519
+chgrp nixy /etc/nixy/board_ed25519
+chmod 0640 /etc/nixy/board_ed25519
 
-# plug control: root-owned units that bvflab may start via polkit
+# plug control: root-owned units that nixy may start via polkit
 install -m 0755 bvf-power /usr/local/sbin/bvf-power
 install -m 0644 bvf-power@.service /etc/systemd/system/bvf-power@.service
-install -m 0644 50-bvf-lab.rules /etc/polkit-1/rules.d/50-bvf-lab.rules
+install -m 0644 50-nixy.rules /etc/polkit-1/rules.d/50-nixy.rules
 
 # the controller's key may only run "nixy remote"
-echo "restrict,command=\"/usr/local/bin/nixy remote\" $ctlkey" >/etc/bvf-lab/controller_authorized_keys
-chmod 0644 /etc/bvf-lab/controller_authorized_keys
-install -m 0644 50-bvf-lab.conf /etc/ssh/sshd_config.d/50-bvf-lab.conf
+echo "restrict,command=\"/usr/local/bin/nixy remote\" $ctlkey" >/etc/nixy/controller_authorized_keys
+chmod 0644 /etc/nixy/controller_authorized_keys
+install -m 0644 50-nixy.conf /etc/ssh/sshd_config.d/50-nixy.conf
 sshd -t
 systemctl reload ssh
 
@@ -43,22 +43,22 @@ systemctl reload ssh
 systemctl disable --now bvf-lab-u9fs.socket 2>/dev/null || true
 systemctl reset-failed 'bvf-lab-u9fs@*' 2>/dev/null || true
 rm -f /etc/systemd/system/bvf-lab-u9fs.socket /etc/systemd/system/bvf-lab-u9fs@.service /usr/local/bin/u9fs
-install -d -o bvflab -g bvflab -m 0755 /var/lib/bvf-lab/userland /var/lib/bvf-lab/userland/roots
-install -m 0644 bvf-lab-9p.socket /etc/systemd/system/bvf-lab-9p.socket
-install -m 0644 bvf-lab-9p.service /etc/systemd/system/bvf-lab-9p.service
+install -d -o nixy -g nixy -m 0755 /var/lib/nixy/userland /var/lib/nixy/userland/roots
+install -m 0644 nixy-9p.socket /etc/systemd/system/nixy-9p.socket
+install -m 0644 nixy-9p.service /etc/systemd/system/nixy-9p.service
 
 # the agent; it needs no config.json, which is the host's own to write.
 # An unchanged one of an earlier version names a source of commits, a
 # setting that no longer exists, and goes.
-rm -f /etc/systemd/system/bvf-lab.service /etc/bvf-lab/config.example.json
-if [ -e /etc/bvf-lab/config.json ] &&
-    [ "$(tr -d ' \t\n' </etc/bvf-lab/config.json)" = '{"userland_source":"https://github.com/aifoundry-org/9front"}' ]; then
-	rm /etc/bvf-lab/config.json
+rm -f /etc/systemd/system/bvf-lab.service /etc/nixy/config.example.json
+if [ -e /etc/nixy/config.json ] &&
+    [ "$(tr -d ' \t\n' </etc/nixy/config.json)" = '{"userland_source":"https://github.com/aifoundry-org/9front"}' ]; then
+	rm /etc/nixy/config.json
 fi
-install -m 0644 bvf-lab-agent.service /etc/systemd/system/bvf-lab-agent.service
+install -m 0644 nixy-agent.service /etc/systemd/system/nixy-agent.service
 systemctl daemon-reload
-systemctl enable --now bvf-lab-9p.socket
-systemctl try-restart bvf-lab-9p.service
-systemctl enable bvf-lab-agent
-systemctl restart bvf-lab-agent
+systemctl enable --now nixy-9p.socket
+systemctl try-restart nixy-9p.service
+systemctl enable nixy-agent
+systemctl restart nixy-agent
 echo "host setup done"

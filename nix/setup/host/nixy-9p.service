@@ -1,20 +1,20 @@
 [Unit]
 Description=nixy: serve the current job's root to the board
-Requires=bvf-lab-9p.socket
+Requires=nixy-9p.socket
 
 [Service]
-User=bvflab
-Group=bvflab
-ExecStart=/usr/local/bin/nixy 9p /var/lib/bvf-lab/userland/root
+User=nixy
+Group=nixy
+ExecStart=/usr/local/bin/nixy 9p /var/lib/nixy/userland/root
 Restart=on-failure
 
 # The tree is a pull request's.  nixy 9p serves it through an
 # os.Root, so nothing outside is reachable whatever symlinks it has;
 # the sandbox is the second fence: the server sees nothing of the lab
 # but the userland directory.
-TemporaryFileSystem=/var/lib/bvf-lab:ro
-BindPaths=/var/lib/bvf-lab/userland
-InaccessiblePaths=-/etc/bvf-lab
+TemporaryFileSystem=/var/lib/nixy:ro
+BindPaths=/var/lib/nixy/userland
+InaccessiblePaths=-/etc/nixy
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes

@@ -69,7 +69,7 @@ func TestFirstPollDoesNotReplayOldComments(t *testing.T) {
 func TestPollAnswersRejectedRetestsOnce(t *testing.T) {
 	s, gh, _ := newService(t)
 	s.Runner.State.CommentsSince = now.Add(-time.Hour)
-	c := comment(100, 77, "/bvf-lab retest", "OWNER")
+	c := comment(100, 77, "/nixy retest", "OWNER")
 	gh.issueCmts = []github.Comment{c}
 	ctx := context.Background()
 	s.Poll(ctx)

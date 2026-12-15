@@ -261,7 +261,7 @@ func TestTheBoardOfTheFile(t *testing.T) {
 	closeIt()
 	// through an agent, the jobs are the agent's: it takes a root and a
 	// script but not a command line, and the board is not opened here
-	cfg = load(t, `"serial":"/dev/nonesuch","agent":"bvflab@aifoundry1"`, ``)
+	cfg = load(t, `"serial":"/dev/nonesuch","agent":"nixy@aifoundry1"`, ``)
 	tg, err = Find(cfg, config.Board, log)
 	if err != nil {
 		t.Fatal(err)

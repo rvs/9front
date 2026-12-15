@@ -13,7 +13,7 @@ connects.  The root is a commit's public source and its build, nothing
 secret.  Hardening that was worked out and not done:
 
 - `IPAddressDeny=any` and `IPAddressAllow=10.45.0.60`, the board, on
-  `bvf-lab-9p.service`, so that no other host on the network can mount
+  `nixy-9p.service`, so that no other host on the network can mount
   the root;
 - remove the `root` link when a job ends, so that between jobs the server
   has nothing to show;
@@ -175,7 +175,7 @@ The smoke tests and the kernel tests are Go tests (`service/qtest`), run by
   `TarRoots.Prepare` (`internal/agent`) unpacks the root with GNU tar and
   then writes `rc/bin`, the test script and `termrc.local` with plain `os`
   calls, so a root whose `rc` or `rc/bin` is a symlink makes the agent write
-  wherever `bvflab` can.  The unit's sandbox (`ProtectSystem=strict`,
+  wherever `nixy` can.  The unit's sandbox (`ProtectSystem=strict`,
   `StateDirectory`) bounds that to the lab's state.  The fix is to open those
   paths under an `os.Root`, as `nixy 9p` does to serve the tree.
 - A root that does not unpack is a lab problem.  It is retried once and

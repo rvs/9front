@@ -208,7 +208,7 @@ Each step above is an event: a log record whose message is the event's
 name, logged once, at the moment the step is done, with the attributes
 `job` (the key) and `state` (the job's state after the step), if it
 concerns a job, and then its own.  In the journal (`journalctl -fu
-bvf-lab`) one looks like this:
+nixy`) one looks like this:
 
     level=INFO msg=finished job=run:12:1 state=done conclusion=success title="Booted in 20s"
 
@@ -321,7 +321,7 @@ gh CreateIssueComment issue=5 body="BeagleV-Fire lab, abc: **fail** — Failed: 
 
 ### A retest request
 
-`/bvf-lab retest` from a trusted user on a pull request that was tested. The request is a job of its own (`retest:<comment id>`), taken with an eyes reaction when it is announced, tested again, and answered with a comment on the pull request whatever the verdict.
+`/nixy retest` from a trusted user on a pull request that was tested. The request is a job of its own (`retest:<comment id>`), taken with an eyes reaction when it is announced, tested again, and answered with a comment on the pull request whatever the verdict.
 
 <!-- trace: retest -->
 ```text

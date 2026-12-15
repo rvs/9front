@@ -20,7 +20,7 @@ import (
 // runBoot runs one local kernel on a target, without GitHub.
 func runBoot(args []string) error {
 	fs := flag.NewFlagSet("boot", flag.ExitOnError)
-	cfgPath := fs.String("config", "/etc/bvf-lab/config.json", "configuration `file`")
+	cfgPath := fs.String("config", "/etc/nixy/config.json", "configuration `file`")
 	name := fs.String("target", config.Board, "boot on `target`, one of those that -list shows")
 	list := fs.Bool("list", false, "list the targets of the configuration and their styles of boot, and exit")
 	rawPath := fs.String("raw", "", "write the job's console bytes to `file`")

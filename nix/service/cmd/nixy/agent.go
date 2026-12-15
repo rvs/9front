@@ -29,7 +29,7 @@ func journal() *slog.Logger {
 // runAgent runs spooled jobs on the board.
 func runAgent(args []string) error {
 	fs := flag.NewFlagSet("agent", flag.ExitOnError)
-	cfgPath := fs.String("config", "/etc/bvf-lab/config.json", "configuration `file`")
+	cfgPath := fs.String("config", "/etc/nixy/config.json", "configuration `file`")
 	fs.Parse(args)
 	cfg, err := loadLocal(*cfgPath)
 	if err != nil {
@@ -75,7 +75,7 @@ func runAgent(args []string) error {
 // remote is the forced command of the controller's key.
 func remote(args []string) error {
 	fs := flag.NewFlagSet("remote", flag.ExitOnError)
-	cfgPath := fs.String("config", "/etc/bvf-lab/config.json", "configuration `file`")
+	cfgPath := fs.String("config", "/etc/nixy/config.json", "configuration `file`")
 	fs.Parse(args)
 	cfg, err := loadLocal(*cfgPath)
 	if err != nil {

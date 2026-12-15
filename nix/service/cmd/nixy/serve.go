@@ -58,7 +58,7 @@ func policy(cfg *config.Config) controller.Policy {
 
 func serve(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
-	cfgPath := fs.String("config", "/etc/bvf-lab/config.json", "configuration `file`")
+	cfgPath := fs.String("config", "/etc/nixy/config.json", "configuration `file`")
 	fs.Parse(args)
 	cfg, err := loadService(*cfgPath)
 	if err != nil {
@@ -112,7 +112,7 @@ func serve(args []string) error {
 // plan shows what the service would queue now, changing nothing.
 func plan(args []string) error {
 	fs := flag.NewFlagSet("plan", flag.ExitOnError)
-	cfgPath := fs.String("config", "/etc/bvf-lab/config.json", "configuration `file`")
+	cfgPath := fs.String("config", "/etc/nixy/config.json", "configuration `file`")
 	fs.Parse(args)
 	cfg, err := loadService(*cfgPath)
 	if err != nil {

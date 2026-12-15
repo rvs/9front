@@ -28,14 +28,14 @@ func TestDefaults(t *testing.T) {
 		{"workflow", c.Workflow, "kernel.yml"},
 		{"artifact prefix", c.ArtifactPrefix, "root-riscv64-"},
 		{"tarball", c.Tarball, "root-riscv64.tar.gz"},
-		{"private key", c.PrivateKey, "/etc/bvf-lab/app.pem"},
+		{"private key", c.PrivateKey, "/etc/nixy/app.pem"},
 		{"check name", c.CheckName, "BeagleV-Fire"},
 		{"allow forks", c.AllowForks, true},
 		{"max age", c.MaxAge.D(), 72 * time.Hour},
 		{"poll", c.PollInterval.D(), time.Minute},
 		{"baud", c.Baud, 115200},
 		{"board dir", c.BoardDir, "bvf/"},
-		{"board host", c.BoardHost, "bvflab@10.45.0.60"},
+		{"board host", c.BoardHost, "nixy@10.45.0.60"},
 		{"kernel addr", c.KernelAddr, "0x80200000"},
 		{"recover tries", c.RecoverTries, 3},
 		{"power unit", c.PowerUnit, "bvf-power@%s.service"},
@@ -43,10 +43,10 @@ func TestDefaults(t *testing.T) {
 		{"linux ready", c.LinuxReady, "login:"},
 		{"pass", strings.Join(c.Pass, "|"), "bootargs is"},
 		{"fail", strings.Join(c.Fail, "|"), "panic: "},
-		{"retest", c.RetestCommand, "/bvf-lab retest"},
+		{"retest", c.RetestCommand, "/nixy retest"},
 		{"trusted", strings.Join(c.Trusted, ","), "OWNER,MEMBER,COLLABORATOR"},
 		{"userland", c.Userland, false},
-		{"userland dir", c.UserlandDir, "/var/lib/bvf-lab/userland"},
+		{"userland dir", c.UserlandDir, "/var/lib/nixy/userland"},
 		{"userland boot args", c.UserlandBootArgs, "console=0 nobootprompt=tcp fs=10.45.0.1 auth=10.45.0.1 user=glenda service=terminal"},
 		{"userland test", c.UserlandTest, "/usr/glenda/bin/rc/smoke"},
 		{"userland timeout", c.UserlandTimeout.D(), 5 * time.Minute},
@@ -111,7 +111,7 @@ func TestRejects(t *testing.T) {
 }
 
 func TestUserlandGoesThroughTheAgent(t *testing.T) {
-	c, err := Parse([]byte(`{"repo":"a/b","app_id":"1","kernel":"k","userland":true,"agent":"bvflab@aifoundry1"}`))
+	c, err := Parse([]byte(`{"repo":"a/b","app_id":"1","kernel":"k","userland":true,"agent":"nixy@aifoundry1"}`))
 	if err != nil {
 		t.Fatal(err)
 	}

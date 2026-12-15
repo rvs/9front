@@ -15,32 +15,32 @@ if [ -e /usr/local/bin/nixy ] && ! cmp -s "$bin" /usr/local/bin/nixy; then
 	exit 1
 fi
 
-getent group bvflab >/dev/null || groupadd --system bvflab
-getent passwd bvflab >/dev/null || useradd --system --gid bvflab \
-	--home-dir /var/lib/bvf-lab --no-create-home --shell /usr/sbin/nologin bvflab
-install -d -o root -g bvflab -m 0750 /etc/bvf-lab
-install -d -o bvflab -g bvflab -m 0750 /var/lib/bvf-lab
+getent group nixy >/dev/null || groupadd --system nixy
+getent passwd nixy >/dev/null || useradd --system --gid nixy \
+	--home-dir /var/lib/nixy --no-create-home --shell /usr/sbin/nologin nixy
+install -d -o root -g nixy -m 0750 /etc/nixy
+install -d -o nixy -g nixy -m 0750 /var/lib/nixy
 
 install -m 0755 "$bin" /usr/local/bin/nixy
 install -m 0755 "$tailcat" /usr/local/bin/tailcat
-install -d -o bvflab -g bvflab -m 0700 /var/lib/bvf-lab/.config /var/lib/bvf-lab/.config/tailcat \
-	/var/lib/bvf-lab/.config/tailcat/keys
-install -o bvflab -g bvflab -m 0600 "$tckey" /var/lib/bvf-lab/.config/tailcat/keys/client-default.private.json
+install -d -o nixy -g nixy -m 0700 /var/lib/nixy/.config /var/lib/nixy/.config/tailcat \
+	/var/lib/nixy/.config/tailcat/keys
+install -o nixy -g nixy -m 0600 "$tckey" /var/lib/nixy/.config/tailcat/keys/client-default.private.json
 
 # the App's key, readable by the service only
-install -o root -g bvflab -m 0640 "$pem" /etc/bvf-lab/app.pem
+install -o root -g nixy -m 0640 "$pem" /etc/nixy/app.pem
 
 # the key for the agent's forced command, and the agent's host key
-if [ ! -e /etc/bvf-lab/agent_ed25519 ]; then
-	ssh-keygen -q -t ed25519 -N '' -C nixy-controller -f /etc/bvf-lab/agent_ed25519
+if [ ! -e /etc/nixy/agent_ed25519 ]; then
+	ssh-keygen -q -t ed25519 -N '' -C nixy-controller -f /etc/nixy/agent_ed25519
 fi
-chgrp bvflab /etc/bvf-lab/agent_ed25519
-chmod 0640 /etc/bvf-lab/agent_ed25519
-echo "$hostkey" >/etc/bvf-lab/agent_known_hosts
-chmod 0644 /etc/bvf-lab/agent_known_hosts
+chgrp nixy /etc/nixy/agent_ed25519
+chmod 0640 /etc/nixy/agent_ed25519
+echo "$hostkey" >/etc/nixy/agent_known_hosts
+chmod 0644 /etc/nixy/agent_known_hosts
 
-[ -e /etc/bvf-lab/config.json ] || install -m 0640 -g bvflab config.example.json /etc/bvf-lab/config.json
-install -m 0644 bvf-lab.service /etc/systemd/system/bvf-lab.service
+[ -e /etc/nixy/config.json ] || install -m 0640 -g nixy config.example.json /etc/nixy/config.json
+install -m 0644 nixy.service /etc/systemd/system/nixy.service
 systemctl daemon-reload
 echo "controller setup done; the agent's install.sh wants:"
-cat /etc/bvf-lab/agent_ed25519.pub
+cat /etc/nixy/agent_ed25519.pub

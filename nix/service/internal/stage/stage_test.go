@@ -21,7 +21,7 @@ func fakeSSH(t *testing.T, reply string, code int) (*SSH, string) {
 	if err := os.WriteFile(script, []byte(body), 0755); err != nil {
 		t.Fatal(err)
 	}
-	return &SSH{Host: "bvflab@10.45.0.60", Key: "/k", KnownHosts: "/kh", Command: script, Timeout: 5 * time.Second, Retries: 1}, dir
+	return &SSH{Host: "nixy@10.45.0.60", Key: "/k", KnownHosts: "/kh", Command: script, Timeout: 5 * time.Second, Retries: 1}, dir
 }
 
 func TestStageSendsATarOfTheFiles(t *testing.T) {
@@ -32,7 +32,7 @@ func TestStageSendsATarOfTheFiles(t *testing.T) {
 	}
 	args, _ := os.ReadFile(dir + "/args")
 	a := strings.Split(strings.TrimSpace(string(args)), "\n")
-	if a[len(a)-2] != "bvflab@10.45.0.60" || a[len(a)-1] != "stage" || a[len(a)-3] != "--" {
+	if a[len(a)-2] != "nixy@10.45.0.60" || a[len(a)-1] != "stage" || a[len(a)-3] != "--" {
 		t.Errorf("args %q", a)
 	}
 	for _, want := range []string{"IdentitiesOnly=yes", "UserKnownHostsFile=/kh", "StrictHostKeyChecking=yes", "BatchMode=yes", "/k"} {

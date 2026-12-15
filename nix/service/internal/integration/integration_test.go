@@ -100,7 +100,7 @@ func TestServiceAgainstFakeGitHub(t *testing.T) {
 		WorkDir: filepath.Join(dir, "tmp"), MaxTries: 2, Now: time.Now}
 	s := &controller.Service{GH: gh, Runner: r, Workflow: "kernel.yml",
 		Policy: controller.Policy{Repo: "o/r", AllowForks: true, MaxAge: 72 * time.Hour,
-			RetestCommand: "/bvf-lab retest", Trusted: []string{"OWNER", "MEMBER", "COLLABORATOR"}},
+			RetestCommand: "/nixy retest", Trusted: []string{"OWNER", "MEMBER", "COLLABORATOR"}},
 		Interval: time.Minute, BrokenDelay: time.Minute, Keep: 24 * time.Hour}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -114,8 +114,8 @@ func TestServiceAgainstFakeGitHub(t *testing.T) {
 		case 1:
 			// a trusted retest of the pull request, and one from a stranger
 			gs.Comments = append(gs.Comments,
-				githubtest.Comment{ID: 500, Issue: 3, User: "dev", Association: "MEMBER", Body: "/bvf-lab retest\nplease", At: time.Now().UTC().Add(time.Second)},
-				githubtest.Comment{ID: 501, Issue: 3, User: "x", Association: "NONE", Body: "/bvf-lab retest", At: time.Now().UTC().Add(time.Second)})
+				githubtest.Comment{ID: 500, Issue: 3, User: "dev", Association: "MEMBER", Body: "/nixy retest\nplease", At: time.Now().UTC().Add(time.Second)},
+				githubtest.Comment{ID: 501, Issue: 3, User: "x", Association: "NONE", Body: "/nixy retest", At: time.Now().UTC().Add(time.Second)})
 			b.report.Result = console.Result{Verdict: console.Fail, Stage: console.StageKernel, Reason: `kernel printed "panic: x"`}
 		case 3:
 			cancel()

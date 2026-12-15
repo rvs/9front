@@ -106,7 +106,7 @@ type client struct {
 func dial(t *testing.T, fs *FS) *client {
 	t.Helper()
 	a, b := net.Pipe()
-	fs.Users = func(uint32, uint32) (string, string) { return "bvflab", "bvflab" }
+	fs.Users = func(uint32, uint32) (string, string) { return "nixy", "nixy" }
 	done := make(chan struct{})
 	go func() { fs.Serve(a); close(done) }()
 	t.Cleanup(func() {
