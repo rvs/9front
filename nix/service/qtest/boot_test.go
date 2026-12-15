@@ -77,11 +77,11 @@ func TestBootTargetFromTheConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tg, err := target.Find(cfg, "vm", slog.New(slog.DiscardHandler))
+	tg, err := target.Find(cfg, "vm", nil, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
-	runner, closeIt, err := tg.Open()
+	runner, closeIt, err := tg.Open(false)
 	if err != nil {
 		t.Fatal(err)
 	}

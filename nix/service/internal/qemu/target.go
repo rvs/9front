@@ -19,7 +19,10 @@ import (
 // machine is the process, so there is nothing to stage and nothing to
 // bring back to rest.
 type Target struct {
-	Boot Boot // the machine; the job's files are made in its Dir
+	// Boot is the machine.  A job without a kernel boots its Kernel,
+	// or the root's for the architecture if it has none.  The job's
+	// files are made in its Dir.
+	Boot Boot
 	// Root is what the kernel mounts as its root: a directory, used as
 	// it is, so that what the system writes stays; or the tarball of
 	// one, which each job unpacks anew.  A job's own Userland, a
@@ -35,12 +38,9 @@ type Target struct {
 }
 
 var (
-	defaultPass = []*regexp.Regexp{regexp.MustCompile(`^% $`)}
+	defaultPass = []*regexp.Regexp{regexp.MustCompile(`^(term|cpu)?% $`)}
 	defaultFail = []*regexp.Regexp{regexp.MustCompile(`panic: `)}
 )
-
-// nvram is where the CI's root keeps the nvram that the kernel reads.
-const nvram = ".github/ci/cpu.nvram"
 
 // Prepare makes the job's files, the kernel and the root, and the process
 // that will boot them.
@@ -67,6 +67,7 @@ func (t *Target) Prepare(ctx context.Context, job boot.Job) (*boot.Boot, error) 
 	}
 	return &boot.Boot{
 		Console: p,
+		Input:   p,
 		Start:   func(context.Context) error { return p.Start() },
 		Stop: func(context.Context) (bool, string, error) {
 			// qemu that stopped by itself with an error never
@@ -96,15 +97,22 @@ func (t *Target) process(ctx context.Context, dir string, job boot.Job) (*Proc, 
 	if b.Root, err = t.root(ctx, dir, job); err != nil {
 		return nil, err
 	}
-	if b.Nvram == "" {
-		b.Nvram = filepath.Join(b.Root, nvram)
-	}
-	b.Kernel = filepath.Join(dir, "kernel")
-	if b.Arch == "arm64" {
-		b.Kernel += ".u"
-	}
-	if err := os.WriteFile(b.Kernel, job.Kernel, 0o644); err != nil {
-		return nil, err
+	switch {
+	case len(job.Kernel) == 0 && b.Kernel == "":
+		k, err := Kernel(b.Arch, b.CPUWait)
+		if err != nil {
+			return nil, err
+		}
+		b.Kernel = filepath.Join(b.Root, k)
+	case len(job.Kernel) == 0:
+	default:
+		b.Kernel = filepath.Join(dir, "kernel")
+		if b.Arch == "arm64" {
+			b.Kernel += ".u"
+		}
+		if err := os.WriteFile(b.Kernel, job.Kernel, 0o644); err != nil {
+			return nil, err
+		}
 	}
 	argv, err := b.Cmdline(ctx)
 	if err != nil {
@@ -121,7 +129,7 @@ func (t *Target) root(ctx context.Context, dir string, job boot.Job) (string, er
 	fi, err := os.Stat(t.Root)
 	switch {
 	case t.Root == "":
-		return "", fmt.Errorf("qemu: the target has no root, and the job has no userland")
+		return "", fmt.Errorf("qemu: the target has no root, and the job has no userland: set root")
 	case err != nil:
 		return "", err
 	case fi.IsDir():

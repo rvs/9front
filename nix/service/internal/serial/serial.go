@@ -1,6 +1,7 @@
 // Package serial reads the board's UART.  Open opens it read-only: the
 // lab only ever listens to the board, never types at it.  OpenConsole
-// opens a console to type at too, such as the Maxion's.
+// opens a console to type at too, such as the Maxion's, or the board's
+// for a person at a terminal, which Raw readies.
 package serial
 
 import (
@@ -127,6 +128,30 @@ func (p *Port) Close() error {
 		p.control(tiocnxcl, 0)
 	}
 	return p.f.Close()
+}
+
+// Raw puts the terminal f in raw mode, as QEMU's -serial stdio does:
+// what is typed comes a byte at a time, unechoed, ^C and ^Z included,
+// and what is written still gets its carriage returns.  restore puts
+// the terminal back.
+func Raw(f *os.File) (restore func(), err error) {
+	fd := int(f.Fd())
+	var old syscall.Termios
+	if err := ioctl(fd, syscall.TCGETS, unsafe.Pointer(&old)); err != nil {
+		return nil, fmt.Errorf("serial: %s is not a terminal: %w", f.Name(), err)
+	}
+	t := old
+	t.Iflag &^= syscall.IGNBRK | syscall.BRKINT | syscall.PARMRK | syscall.ISTRIP |
+		syscall.INLCR | syscall.IGNCR | syscall.ICRNL | syscall.IXON
+	t.Oflag |= syscall.OPOST
+	t.Lflag &^= syscall.ECHO | syscall.ECHONL | syscall.ICANON | syscall.ISIG | syscall.IEXTEN
+	t.Cflag &^= syscall.CSIZE | syscall.PARENB
+	t.Cflag |= syscall.CS8
+	t.Cc[syscall.VMIN], t.Cc[syscall.VTIME] = 1, 0
+	if err := ioctl(fd, syscall.TCSETS, unsafe.Pointer(&t)); err != nil {
+		return nil, fmt.Errorf("serial: %s: set attributes: %w", f.Name(), err)
+	}
+	return func() { ioctl(fd, syscall.TCSETS, unsafe.Pointer(&old)) }, nil
 }
 
 func ioctl(fd int, req uint, arg unsafe.Pointer) error {

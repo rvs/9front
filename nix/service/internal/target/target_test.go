@@ -51,7 +51,7 @@ func openPTY(t *testing.T) (*os.File, string) {
 }
 
 func TestListHasTheBoardFirstAndTheStanzasByName(t *testing.T) {
-	cfg := load(t, "", `"vm":{"style":"qemu","arch":"riscv64"},"et":{"style":"etsoc1"},"odd":{"style":"nonesuch"}`)
+	cfg := load(t, "", `"vm":{"style":"qemu","arch":"riscv64"},"et":{"style":"etsoc1"},"odd":{"style":"nonesuch"},"qemu-arm64":{"style":"qemu","arch":"arm64"}`)
 	var got []string
 	for _, i := range List(cfg) {
 		got = append(got, i.Name+":"+i.Style)
@@ -59,7 +59,8 @@ func TestListHasTheBoardFirstAndTheStanzasByName(t *testing.T) {
 			t.Errorf("%s has no doc", i.Name)
 		}
 	}
-	if want := "bvf:uboot et:etsoc1 odd:nonesuch vm:qemu"; strings.Join(got, " ") != want {
+	// a stanza replaces a built-in target of its name
+	if want := "bvf:uboot et:etsoc1 odd:nonesuch qemu-arm64:qemu vm:qemu qemu-386:qemu qemu-amd64:qemu qemu-riscv64:qemu"; strings.Join(got, " ") != want {
 		t.Errorf("list %v, want %s", got, want)
 	}
 }
@@ -67,7 +68,7 @@ func TestListHasTheBoardFirstAndTheStanzasByName(t *testing.T) {
 func TestEveryStyleSaysWhatItIs(t *testing.T) {
 	seen := map[string]bool{}
 	for _, s := range Styles() {
-		if s.Name == "" || s.Doc == "" || s.Parse == nil || seen[s.Name] {
+		if s.Name == "" || s.Doc == "" || s.Parse == nil || s.Keys == nil || seen[s.Name] {
 			t.Errorf("style %+v is not one", s)
 		}
 		seen[s.Name] = true
@@ -80,10 +81,10 @@ func TestEveryStyleSaysWhatItIs(t *testing.T) {
 func TestOpenRefusesWhatItDoesNotKnow(t *testing.T) {
 	cfg := load(t, "", `"vm":{"style":"qemu","arch":"riscv64"},"odd":{"style":"nonesuch"}`)
 	for _, tc := range []struct{ name, want string }{
-		{"nope", `no target "nope", only bvf, odd, vm`},
+		{"nope", `no target "nope", only bvf, odd, vm, qemu-386, qemu-amd64, qemu-arm64, qemu-riscv64`},
 		{"odd", `no style "nonesuch", only etsoc1, qemu, uboot`},
 	} {
-		if _, err := Find(cfg, tc.name, slog.New(slog.DiscardHandler)); err == nil || !strings.Contains(err.Error(), tc.want) {
+		if _, err := Find(cfg, tc.name, nil, slog.New(slog.DiscardHandler)); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want mention of %q", tc.name, err, tc.want)
 		}
 	}
@@ -103,14 +104,14 @@ func fakeQEMU(t *testing.T, body string) string {
 func TestQEMUStanzaBootsAKernel(t *testing.T) {
 	bin := fakeQEMU(t, `echo "kernel $(cat $kernel)"; echo "args $append"; printf '%% '; exec sleep 30`)
 	cfg := load(t, "", `"vm":{"style":"qemu","arch":"riscv64","binary":"`+bin+`","accel":"tcg","root":"`+t.TempDir()+`","dir":"`+t.TempDir()+`","timeout":"20s","linger":"50ms","boot_args":"console=0 service=cpu"}`)
-	tg, err := Find(cfg, "vm", slog.New(slog.DiscardHandler))
+	tg, err := Find(cfg, "vm", nil, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if tg.Name != "vm" || tg.Style != "qemu" || tg.Lock != "" || !tg.Userland || tg.Script || !tg.BootArgs {
 		t.Errorf("target %+v", tg)
 	}
-	runner, closeIt, err := tg.Open()
+	runner, closeIt, err := tg.Open(false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +150,7 @@ func TestQEMUStanzaIsStrict(t *testing.T) {
 		{`"style":"qemu","arch":"riscv64","fail":["("]`, "fail"},
 	} {
 		cfg := load(t, "", `"vm":{`+tc.stanza+`}`)
-		_, err := Find(cfg, "vm", slog.New(slog.DiscardHandler))
+		_, err := Find(cfg, "vm", nil, slog.New(slog.DiscardHandler))
 		if err == nil || !strings.Contains(err.Error(), "targets.vm") || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want targets.vm and %q", tc.stanza, err, tc.want)
 		}
@@ -165,7 +166,7 @@ func TestETSoC1Stanza(t *testing.T) {
 	const card = `"style":"etsoc1","host":"root@card","console":"/dev/null"`
 	log := slog.New(slog.DiscardHandler)
 	cfg := load(t, "", `"et":{`+card+`,"firmware":"`+fw+`","harts":2,"type_delay":"5ms","busy":["campaign"],"pass":["Plan 9"]}`)
-	tg, err := Find(cfg, "et", log)
+	tg, err := Find(cfg, "et", nil, log)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +184,7 @@ func TestETSoC1Stanza(t *testing.T) {
 		{card + `,"firmware":"` + fw + `","fail":["("]`, "fail"},
 	} {
 		cfg := load(t, "", `"et":{`+tc.stanza+`}`)
-		_, err := Find(cfg, "et", log)
+		_, err := Find(cfg, "et", nil, log)
 		if err == nil || !strings.Contains(err.Error(), "targets.et") || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want targets.et and %q", tc.stanza, err, tc.want)
 		}
@@ -198,7 +199,7 @@ func TestETSoC1WithADeviceTreeTakesNoCommandLine(t *testing.T) {
 		}
 	}
 	cfg := load(t, "", `"et":{"style":"etsoc1","host":"root@card","console":"/dev/null","firmware":"`+dir+`/fw","dtb":"`+dir+`/dtb"}`)
-	tg, err := Find(cfg, "et", slog.New(slog.DiscardHandler))
+	tg, err := Find(cfg, "et", nil, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,14 +212,14 @@ func TestUbootStanzaIsABoardOfItsOwn(t *testing.T) {
 	_, pts := openPTY(t)
 	log := slog.New(slog.DiscardHandler)
 	cfg := load(t, "", `"bvf2":{"style":"uboot","serial":"`+pts+`","board_host":"lab@10.45.0.61","power_unit":"bvf2-power@%s.service"}`)
-	tg, err := Find(cfg, "bvf2", log)
+	tg, err := Find(cfg, "bvf2", nil, log)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if tg.Style != "uboot" || tg.Userland || tg.Script || !tg.BootArgs || tg.Lock != filepath.Join(cfg.StateDir, "lock-bvf2") {
 		t.Errorf("target %+v", tg)
 	}
-	runner, closeIt, err := tg.Open()
+	runner, closeIt, err := tg.Open(false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,15 +228,15 @@ func TestUbootStanzaIsABoardOfItsOwn(t *testing.T) {
 	}
 	closeIt()
 	// the board of the file is not the stanza's
-	if _, err := Find(load(t, "", `"bvf2":{"style":"uboot"}`), "bvf2", log); err == nil || !strings.Contains(err.Error(), "which board") {
+	if _, err := Find(load(t, "", `"bvf2":{"style":"uboot"}`), "bvf2", nil, log); err == nil || !strings.Contains(err.Error(), "which board") {
 		t.Errorf("a stanza that does not say which board it is: err = %v", err)
 	}
 	// finding a machine does not touch it, opening it does
-	tg, err = Find(load(t, "", `"bvf2":{"style":"uboot","serial":"/dev/nonesuch","board_host":"lab@h","power_unit":"p@%s.service"}`), "bvf2", log)
+	tg, err = Find(load(t, "", `"bvf2":{"style":"uboot","serial":"/dev/nonesuch","board_host":"lab@h","power_unit":"p@%s.service"}`), "bvf2", nil, log)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := tg.Open(); err == nil || !strings.Contains(err.Error(), "nonesuch") {
+	if _, _, err := tg.Open(false); err == nil || !strings.Contains(err.Error(), "nonesuch") {
 		t.Errorf("a board without a serial port: err = %v", err)
 	}
 }
@@ -244,14 +245,14 @@ func TestTheBoardOfTheFile(t *testing.T) {
 	_, pts := openPTY(t)
 	log := slog.New(slog.DiscardHandler)
 	cfg := load(t, `"serial":"`+pts+`"`, ``)
-	tg, err := Find(cfg, config.Board, log)
+	tg, err := Find(cfg, config.Board, nil, log)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if tg.Name != "bvf" || tg.Style != "uboot" || tg.Userland || tg.Script || !tg.BootArgs || tg.Lock != filepath.Join(cfg.StateDir, "lock") {
 		t.Errorf("target %+v", tg)
 	}
-	runner, closeIt, err := tg.Open()
+	runner, closeIt, err := tg.Open(false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,14 +263,14 @@ func TestTheBoardOfTheFile(t *testing.T) {
 	// through an agent, the jobs are the agent's: it takes a root and a
 	// script but not a command line, and the board is not opened here
 	cfg = load(t, `"serial":"/dev/nonesuch","agent":"nixy@aifoundry1"`, ``)
-	tg, err = Find(cfg, config.Board, log)
+	tg, err = Find(cfg, config.Board, nil, log)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !tg.Userland || !tg.Script || tg.BootArgs || tg.Lock != filepath.Join(cfg.StateDir, "lock") {
 		t.Errorf("target through an agent %+v", tg)
 	}
-	runner, closeIt, err = tg.Open()
+	runner, closeIt, err = tg.Open(false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,24 +283,24 @@ func TestTheBoardOfTheFile(t *testing.T) {
 func TestLockKeyNamesAFileOfTheStateDirectory(t *testing.T) {
 	cfg := load(t, "", `"a":{"style":"qemu","arch":"riscv64","lock":"shared-vm"},"b":{"style":"qemu","arch":"riscv64"}`)
 	log := slog.New(slog.DiscardHandler)
-	a, err := Find(cfg, "a", log)
+	a, err := Find(cfg, "a", nil, log)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := filepath.Join(cfg.StateDir, "shared-vm"); a.Lock != want {
 		t.Errorf("lock %q, want %q", a.Lock, want)
 	}
-	if b, err := Find(cfg, "b", log); err != nil || b.Lock != "" {
+	if b, err := Find(cfg, "b", nil, log); err != nil || b.Lock != "" {
 		t.Errorf("a machine that is not shared has a lock: %q, %v", b.Lock, err)
 	}
 	for _, bad := range []string{`"../x"`, `"A"`, `7`, `"a/b"`} {
 		cfg := load(t, "", `"a":{"style":"qemu","arch":"riscv64","lock":`+bad+`}`)
-		if _, err := Find(cfg, "a", log); err == nil || !strings.Contains(err.Error(), "lock") {
+		if _, err := Find(cfg, "a", nil, log); err == nil || !strings.Contains(err.Error(), "lock") {
 			t.Errorf("lock %s: err = %v", bad, err)
 		}
 	}
 	// opening does not use up the stanza
-	if a2, err := Find(cfg, "a", log); err != nil || a2.Lock != a.Lock {
+	if a2, err := Find(cfg, "a", nil, log); err != nil || a2.Lock != a.Lock {
 		t.Errorf("opened again: %v, %v", a2, err)
 	}
 }
@@ -319,4 +320,156 @@ func TestLockExcludesAndCreatesItsDirectory(t *testing.T) {
 		t.Fatalf("after the lock was released: %v", err)
 	}
 	g.Close()
+}
+
+// keyValues are the keys that have a value, as k=v.
+func keyValues(keys []config.Key) string {
+	var s []string
+	for _, k := range keys {
+		if k.Doc == "" || k.Type == "" {
+			s = append(s, k.Name+" undocumented")
+		}
+		if k.Value != "" {
+			s = append(s, k.Name+"="+k.Value)
+		}
+	}
+	return strings.Join(s, " ")
+}
+
+func TestBuiltinTargetsBootTheCheckout(t *testing.T) {
+	root := t.TempDir()
+	for _, d := range []string{"sys/src/9/port", "amd64", "nix/service"} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	os.WriteFile(filepath.Join(root, "amd64/9pc64"), []byte("CHECKOUT KERNEL"), 0o644)
+	t.Chdir(filepath.Join(root, "nix/service"))
+	cfg := load(t, "", ``)
+	bin := fakeQEMU(t, `echo "kernel $(cat $kernel)"; printf '%% '; exec sleep 30`)
+	set := map[string]string{"binary": bin, "accel": "tcg", "linger": "50ms"}
+	tg, err := Find(cfg, "qemu-amd64", set, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tg.Style != "qemu" || !tg.Kernel || !tg.Typed || tg.Attended != "" || tg.Lock != "" {
+		t.Errorf("target %+v", tg)
+	}
+	runner, closeIt, err := tg.Open(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeIt()
+	r, err := runner.Run(t.Context(), boot.Job{Nonce: "n"})
+	if err != nil || r.Verdict != console.Pass {
+		t.Fatalf("%v, %+v", err, r.Result)
+	}
+	if r.Lines[0].Text != "kernel CHECKOUT KERNEL" {
+		t.Errorf("console %+v", r.Lines)
+	}
+	keys, err := Keys(cfg, "qemu-amd64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := keyValues(keys), `arch="amd64" root="`+root+`"`; got != want {
+		t.Errorf("keys %s, want %s", got, want)
+	}
+	// every built-in target is one, 386 a string too
+	for _, a := range builtins {
+		if _, err := Find(cfg, "qemu-"+a, nil, slog.New(slog.DiscardHandler)); err != nil {
+			t.Errorf("qemu-%s: %v", a, err)
+		}
+	}
+	// outside a checkout there is no root to boot
+	t.Chdir(t.TempDir())
+	if keys, _ := Keys(cfg, "qemu-amd64"); keyValues(keys) != `arch="amd64"` {
+		t.Errorf("keys outside a checkout: %s", keyValues(keys))
+	}
+}
+
+func TestSetReplacesTheStanzasKeys(t *testing.T) {
+	cfg := load(t, "", `"vm":{"style":"qemu","arch":"riscv64","mem":"1G"}`)
+	log := slog.New(slog.DiscardHandler)
+	for _, tc := range []struct {
+		set      map[string]string
+		attended string
+		err      string
+	}{
+		{set: map[string]string{"mem": "2G", "smp": "4", "no_net": "true", "service": "123", "arch": "386"}},
+		{set: map[string]string{"display": "kitty"}, attended: "kitty"},
+		{set: map[string]string{"serial": "file:/tmp/log"}, attended: "/tmp/log"},
+		{set: map[string]string{"display": "vga"}, err: "x86"},
+		{set: map[string]string{"cpus": "2"}, err: "cpus"},
+		{set: map[string]string{"smp": "many"}, err: "smp"},
+	} {
+		tg, err := Find(cfg, "vm", tc.set, log)
+		switch {
+		case tc.err != "":
+			if err == nil || !strings.Contains(err.Error(), tc.err) {
+				t.Errorf("%v: err = %v, want %q", tc.set, err, tc.err)
+			}
+		case err != nil:
+			t.Errorf("%v: %v", tc.set, err)
+		case !strings.Contains(tg.Attended, tc.attended) || (tc.attended == "") != (tg.Attended == ""):
+			t.Errorf("%v: attended %q, want %q", tc.set, tg.Attended, tc.attended)
+		}
+	}
+	// the stanza itself is as it was
+	keys, err := Keys(cfg, "vm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := keyValues(keys), `arch="riscv64" mem="1G"`; got != want {
+		t.Errorf("keys %s, want %s", got, want)
+	}
+}
+
+func TestEveryKeyIsDocumented(t *testing.T) {
+	cfg := load(t, `"serial":"/dev/ttyS9"`, `"et":{"style":"etsoc1","host":"root@card"},"b2":{"style":"uboot","baud":9600}`)
+	for name, want := range map[string]string{
+		"bvf": `serial="/dev/ttyS9"`,
+		"et":  `host="root@card"`,
+		"b2":  `baud=9600`,
+	} {
+		keys, err := Keys(cfg, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := keyValues(keys)
+		if strings.Contains(got, "undocumented") || !strings.Contains(got, want) {
+			t.Errorf("%s: keys %s, want %s among them", name, got, want)
+		}
+	}
+	if _, err := Keys(load(t, `"agent":"nixy@lab"`, ``), "bvf"); err == nil {
+		t.Errorf("the keys of an agent's board")
+	}
+}
+
+func TestTheBoardTakesSetAndATypist(t *testing.T) {
+	_, pts := openPTY(t)
+	log := slog.New(slog.DiscardHandler)
+	cfg := load(t, `"serial":"/dev/nonesuch"`, ``)
+	tg, err := Find(cfg, config.Board, map[string]string{"serial": pts, "baud": "9600"}, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner, closeIt, err := tg.Open(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeIt()
+	if b, ok := runner.(*board.Board); !ok || b.Input == nil {
+		t.Errorf("runner %T, not a board that can be typed at", runner)
+	}
+	if _, err := Find(cfg, config.Board, map[string]string{"agent": "x@y"}, log); err == nil {
+		t.Errorf("set a key that is not the board's")
+	}
+	cfg = load(t, `"agent":"nixy@lab"`, ``)
+	if _, err := Find(cfg, config.Board, map[string]string{"baud": "9600"}, log); err == nil {
+		t.Errorf("set a key of an agent's board")
+	}
+	tg, _ = Find(cfg, config.Board, nil, log)
+	if _, _, err := tg.Open(true); err == nil {
+		t.Errorf("typed at an agent's board")
+	}
 }

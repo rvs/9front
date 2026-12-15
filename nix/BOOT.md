@@ -110,12 +110,17 @@ keys (the GitHub App, the agent) are not a stanza's.  A stanza shares
 nothing with the file's board: it has its own staging account, ssh key,
 power unit and serial port.
 
-`qemu`: `arch` (required: `386`, `amd64`, `arm64` or `riscv64`), `binary`,
-`root` (a directory, used in place, or a `.tar.gz` of one, unpacked for
-each job; a job's `-userland` replaces it), `nvram`, `service`, `mem`,
-`smp`, `no_net`, `accel`, `dir` (where each job's files go), `boot_args`
-(the whole command line, replacing the one that `service` and the nvram
-make), `pass`, `fail`, `timeout` (3m), `linger` (1s).
+`qemu`: `arch` (required: `386`, `amd64`, `arm64` or `riscv64`), `root`
+(a directory, used in place, or a `.tar.gz` of one, unpacked for each
+job; a job's `-userland` replaces it), `kernel` (booted when a job has
+none; the root's `ARCH/9pc`, `9pc64`, `9qemu` or `9rva23`), `binary`,
+`nvram` (nixy's, of the test credentials, if none), `service`, `mem`,
+`smp`, `no_net`, `accel`, `cpuwait` (the root's `...cpuwait` kernel, a
+cpu server that waits for its root on the host's port 17019),
+`display` (`vga`; `kitty` or `kitty-uart`, which need `-i`),
+`kitty_emu`, `kitty_scale`, `serial`, `dir` (where each job's files
+go), `boot_args` (the whole command line, replacing the one that the
+other keys make), `pass`, `fail`, `timeout` (3m), `linger` (1s).
 
 `etsoc1`: `host`, `console` and `firmware` (required: the card's host,
 the Maxion's UART, OpenSBI's `fw_jump.bin`), `ssh`, `sp`, `baud`,
@@ -123,6 +128,14 @@ the Maxion's UART, OpenSBI's `fw_jump.bin`), `ssh`, `sp`, `baud`,
 boot with, instead of the one made from the layout), `all`, `harts`,
 `boot_args`, `out` (the logs and the device tree of the last boot;
 `state_dir/NAME`), `pass`, `fail`, `timeout` (2m), `linger`.
+
+`nixy boot -target NAME -set help` lists a target's keys, with their
+values and what they are for.
+
+Unless the configuration has stanzas of their names, there are also the
+targets `qemu-386`, `qemu-amd64`, `qemu-arm64` and `qemu-riscv64`, with
+no configuration at all: `qemu` stanzas of only `arch` and `root`, the
+9front checkout that holds the working directory.
 
 Every style takes `lock`, the name of the file in `state_dir` that is
 held while the machine is used.  Boards and cards have one by default
@@ -132,22 +145,32 @@ file's, too.
 
 ## What `nixy boot` does with a target
 
-    nixy boot [-target NAME] [-bootargs line] [-userland root.tar.gz]
-              [-raw file] kernel
+    nixy boot [-target NAME] [-set key=value ...] [-bootargs line]
+              [-userland root.tar.gz] [-raw file | -i] [kernel]
     nixy boot [-target NAME] -recover
+    nixy boot [-target NAME] -set help
     nixy boot -list
 
-It finds the target (this touches no hardware), refuses a flag that the
-target cannot take, takes the lock, opens the machine, checks the
-kernel's format if the style knows it (the board's U-Boot wants a
-RISC-V image header), runs the job and prints the console, the verdict
-and whether the machine is healthy.
+It finds the target (this touches no hardware), with the keys of `-set`
+over its stanza's, refuses a flag that the target cannot take, takes
+the lock, opens the machine, checks the kernel's format if the style
+knows it (the board's U-Boot wants a RISC-V image header), runs the job
+and prints the console, the verdict and whether the machine is healthy.
+With `-i` it gives the console to the terminal instead, in raw mode,
+until `^]` or the machine's end, and then stops the machine as a job's
+end does: the board is power-cycled into Linux.  A `-set` value is
+the text, for a key that is a string, and otherwise JSON, or a string
+if it is not (`-set smp=2 -set mem=1G -set pass='["ok"]'`); for the
+board of the file, `-set` takes the file's board keys.
 
 | flag        | `bvf`, local | `bvf`, through an agent | `uboot` stanza | `qemu` | `etsoc1` |
 |-------------|--------------|-------------------------|----------------|--------|----------|
 | `-bootargs` | yes          | no (the agent's config) | yes            | yes    | yes, unless `dtb` is given |
 | `-userland` | no           | yes                     | no             | yes    | no       |
 | `-bench`    | no           | yes                     | no             | no     | no       |
+| `-set`      | yes          | no (the agent's config) | yes            | yes    | yes      |
+| `-i`        | yes          | no                      | yes            | yes    | yes      |
+| no kernel   | no           | no                      | no             | yes    | no       |
 
 `-bench` runs a script in the booted system, which needs a hook that
 only the agent's userland job installs; the ET-SoC-1's benchmarks are

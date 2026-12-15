@@ -82,7 +82,7 @@ func serve(args []string) error {
 	if cfg.Agent != "" {
 		b = target.Agent(cfg, log)
 	} else {
-		lb, closeBoard, err := target.Board(cfg)
+		lb, closeBoard, err := target.Board(cfg, false)
 		if err != nil {
 			return err
 		}

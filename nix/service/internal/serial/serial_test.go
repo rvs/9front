@@ -155,3 +155,41 @@ func TestConsoleTypesAndIsExclusive(t *testing.T) {
 	}
 	q.Close()
 }
+
+func TestRaw(t *testing.T) {
+	_, slave := openPTY(t)
+	f, err := os.OpenFile(slave, os.O_RDWR|syscall.O_NOCTTY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	attrs := func() syscall.Termios {
+		var a syscall.Termios
+		if err := ioctl(int(f.Fd()), syscall.TCGETS, unsafe.Pointer(&a)); err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	before := attrs()
+	restore, err := Raw(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := attrs()
+	if raw.Lflag&(syscall.ICANON|syscall.ECHO|syscall.ISIG) != 0 || raw.Oflag&syscall.OPOST == 0 {
+		t.Errorf("not raw: lflag %#x oflag %#x", raw.Lflag, raw.Oflag)
+	}
+	restore()
+	if attrs() != before {
+		t.Errorf("not restored")
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	if _, err := Raw(r); err == nil {
+		t.Errorf("a pipe made raw")
+	}
+}

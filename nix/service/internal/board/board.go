@@ -11,6 +11,7 @@ package board
 import (
 	"context"
 	"fmt"
+	"io"
 	"regexp"
 	"time"
 
@@ -56,6 +57,7 @@ type Board struct {
 	Power   Power
 	Console Console
 	Stager  Stager
+	Input   io.Writer // where a person types at the console; nil if no one does
 }
 
 // A Job and a Report are the engine's.
@@ -153,6 +155,7 @@ func (b *Board) Prepare(ctx context.Context, job Job) (*boot.Boot, error) {
 	}
 	return &boot.Boot{
 		Console: b.Console,
+		Input:   b.Input,
 		Start:   b.Power.On,
 		Stop:    b.bootLinux,
 		Timeout: c.JobTimeout,

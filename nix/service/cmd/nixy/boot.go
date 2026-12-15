@@ -9,11 +9,14 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
+	"text/tabwriter"
 
 	"nixy/internal/bench"
 	"nixy/internal/boot"
 	"nixy/internal/config"
+	"nixy/internal/serial"
 	"nixy/internal/target"
 )
 
@@ -28,12 +31,27 @@ func runBoot(args []string) error {
 	recoverOnly := fs.Bool("recover", false, "only bring the target to rest: power-cycle the board into Linux, say")
 	userland := fs.String("userland", "", "boot on the root in `tarball`; the board's agent also runs its tests")
 	benchOut := fs.String("bench", "", "with -userland, run the benchmarks named instead of the tests, all if none are, and write the results to `file`.json")
+	attach := fs.Bool("i", false, "give the console to the terminal, to type at, instead of judging it; ^] leaves")
+	set := map[string]string{}
+	help := false
+	fs.Func("set", "set the target's `key=value`, over its configuration; help lists the keys", func(s string) error {
+		if s == "help" {
+			help = true
+			return nil
+		}
+		k, v, ok := strings.Cut(s, "=")
+		if !ok || k == "" {
+			return fmt.Errorf("%q is not key=value", s)
+		}
+		set[k] = v
+		return nil
+	})
 	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "usage: nixy boot [flags] kernel\n       nixy boot -userland tarball -bench file.json kernel [bench ...]\n       nixy boot -list\n")
+		fmt.Fprintf(fs.Output(), "usage: nixy boot [flags] [kernel]\n       nixy boot -userland tarball -bench file.json kernel [bench ...]\n       nixy boot -list\n       nixy boot [-target name] -set help\n")
 		fs.PrintDefaults()
 	}
 	fs.Parse(args)
-	if !*list && fs.NArg() != 1 && !*recoverOnly && (*benchOut == "" || fs.NArg() < 1) {
+	if (fs.NArg() > 1 && *benchOut == "") || (*benchOut != "" && fs.NArg() < 1) {
 		fs.Usage()
 		os.Exit(2)
 	}
@@ -47,11 +65,27 @@ func runBoot(args []string) error {
 		}
 		return nil
 	}
-	t, err := target.Find(cfg, *name, journal())
+	if help {
+		keys, err := target.Keys(cfg, *name)
+		if err != nil {
+			return err
+		}
+		printKeys(os.Stdout, keys)
+		return nil
+	}
+	t, err := target.Find(cfg, *name, set, journal())
 	if err != nil {
 		return err
 	}
 	switch {
+	case fs.NArg() == 0 && !*recoverOnly && !t.Kernel:
+		return fmt.Errorf("%s has no kernel of its own: name one", t.Name)
+	case *attach && !t.Typed:
+		return fmt.Errorf("-i needs a console to type at, and that of %s is not", t.Name)
+	case *attach && (*recoverOnly || *benchOut != "" || *rawPath != ""):
+		return fmt.Errorf("-i takes no -recover, -bench or -raw: the console is the terminal's")
+	case !*attach && !*recoverOnly && t.Attended != "":
+		return fmt.Errorf("%s needs -i: %s", t.Name, t.Attended)
 	case *bootArgs != "" && !t.BootArgs:
 		return fmt.Errorf("-bootargs cannot reach %s: set boot_args where it is configured, for an agent in its config", t.Name)
 	case *userland != "" && !t.Userland:
@@ -74,7 +108,7 @@ func runBoot(args []string) error {
 		}
 		defer l.Close()
 	}
-	b, closeTarget, err := t.Open()
+	b, closeTarget, err := t.Open(*attach)
 	if err != nil {
 		return err
 	}
@@ -90,11 +124,13 @@ func runBoot(args []string) error {
 		return nil
 	}
 
-	kern, err := os.ReadFile(fs.Arg(0))
-	if err != nil {
-		return err
+	var kern []byte
+	if fs.NArg() > 0 {
+		if kern, err = os.ReadFile(fs.Arg(0)); err != nil {
+			return err
+		}
 	}
-	if t.Check != nil {
+	if kern != nil && t.Check != nil {
 		if err := t.Check(kern); err != nil {
 			return err
 		}
@@ -117,6 +153,9 @@ func runBoot(args []string) error {
 	if bs != nil {
 		j.Script = []byte(bench.Script(bs))
 	}
+	if *attach {
+		return console(ctx, b.(boot.Machine), j, t.Name)
+	}
 	r, err := b.Run(ctx, j)
 	for _, l := range r.Lines {
 		fmt.Printf("%9.3f %s\n", l.At.Seconds(), l.Text)
@@ -136,6 +175,36 @@ func runBoot(args []string) error {
 		return bench.Save(os.Stdout, lines, bs, t.Name, fs.Arg(0), *benchOut)
 	}
 	return nil
+}
+
+// console boots job on m, with the terminal as its console.
+func console(ctx context.Context, m boot.Machine, job boot.Job, name string) error {
+	if restore, err := serial.Raw(os.Stdin); err == nil {
+		defer restore()
+	}
+	fmt.Fprintf(os.Stderr, "nixy: the console of %s; ^] leaves\r\n", name)
+	err := boot.Attach(ctx, m, job, boot.Terminal{In: os.Stdin, Out: os.Stdout, Err: os.Stderr})
+	// What a kernel's terminal modes, kitty's among them, left set.
+	os.Stdout.WriteString(resetTerminal)
+	return err
+}
+
+// resetTerminal undoes what a console may have done to the terminal:
+// kitty's keyboard, paste, focus and mouse modes, a hidden cursor, no
+// line wrap, the alternate screen.
+const resetTerminal = "\033[<u\033[?2048l\033[?2004l\033[?1004l\033[?1016l\033[?1006l\033[?1003l\033[?7h\033[?25h\033[?1049l"
+
+// printKeys lists keys, with their values, for -set help.
+func printKeys(w io.Writer, keys []config.Key) {
+	tw := tabwriter.NewWriter(w, 0, 8, 2, ' ', 0)
+	for _, k := range keys {
+		v := k.Value
+		if v == "" {
+			v = "-"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", k.Name, k.Type, v, k.Doc)
+	}
+	tw.Flush()
 }
 
 func loadLocal(path string) (*config.Config, error) {

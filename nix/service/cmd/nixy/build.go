@@ -115,13 +115,20 @@ func setup(ctx context.Context, arch, seed string) error {
 
 // build boots the root in dir with smp CPUs and waits for buildarch.
 func build(ctx context.Context, dir string, idle time.Duration, smp int) (retry bool, err error) {
+	// The nvram goes outside the root, which is packed.
+	tmp, err := os.MkdirTemp("", "nixy-build-")
+	if err != nil {
+		return false, err
+	}
+	defer os.RemoveAll(tmp)
 	b := qemu.Boot{
 		Arch:    "amd64",
 		Kernel:  filepath.Join(dir, "amd64/9pc64"),
 		Root:    dir,
-		Nvram:   filepath.Join(dir, ".github/ci/cpu.nvram"),
 		Service: "cpu",
 		SMP:     smp,
+		Dir:     tmp,
+		Name:    "build",
 		Log:     os.Stdout,
 	}
 	vm, err := b.Start(ctx)

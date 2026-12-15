@@ -61,30 +61,28 @@ type Config struct {
 	AgentTimeout    Duration `json:"agent_timeout"`     // from submission to report
 
 	// lab
-	SpoolDir     string   `json:"spool_dir"` // the agent's
-	StateDir     string   `json:"state_dir"`
-	Serial       string   `json:"serial"`
-	Baud         int      `json:"baud"`
-	BoardHost    string   `json:"board_host"`  // ssh destination of the board's staging account
-	SSHKey       string   `json:"ssh_key"`     // path
-	KnownHosts   string   `json:"known_hosts"` // path
-	BoardDir     string   `json:"board_dir"`   // staging directory as U-Boot names it
-	DTB          string   `json:"dtb"`
-	PowerUnit    string   `json:"power_unit"`
-	BootArgs     string   `json:"boot_args"`
-	LoadCmd      string   `json:"load_cmd"`
-	KernelAddr   string   `json:"kernel_addr"`
-	FDTAddr      string   `json:"fdt_addr"`
-	OffTime      Duration `json:"off_time"`
-	JobTimeout   Duration `json:"job_timeout"`
-	Linger       Duration `json:"linger"`
-	LinuxTimeout Duration `json:"linux_timeout"`
-	RecoverTries int      `json:"recover_tries"`
-	LinuxReady   string   `json:"linux_ready"`
-	Pass         []string `json:"pass"`
-	Fail         []string `json:"fail"`
-
-	// the agent's userland tests
+	SpoolDir         string   `json:"spool_dir"` // the agent's
+	StateDir         string   `json:"state_dir"`
+	Serial           string   `json:"serial" doc:"the board's serial console, a tty; required in a stanza"`
+	Baud             int      `json:"baud" doc:"the serial console's rate"`
+	BoardHost        string   `json:"board_host" doc:"ssh destination of the board's staging account, in its Linux; required in a stanza"`
+	SSHKey           string   `json:"ssh_key" doc:"ssh key file for board_host"`
+	KnownHosts       string   `json:"known_hosts" doc:"known_hosts file for board_host"`
+	BoardDir         string   `json:"board_dir" doc:"the staging directory as U-Boot names it"`
+	DTB              string   `json:"dtb" doc:"device tree file in board_dir, provisioned once"`
+	PowerUnit        string   `json:"power_unit" doc:"systemd unit that powers the board, with %s for on or off; required in a stanza"`
+	BootArgs         string   `json:"boot_args" doc:"the kernel's command line"`
+	LoadCmd          string   `json:"load_cmd" doc:"U-Boot's load command up to the address"`
+	KernelAddr       string   `json:"kernel_addr" doc:"where U-Boot loads the kernel"`
+	FDTAddr          string   `json:"fdt_addr" doc:"where U-Boot loads the device tree"`
+	OffTime          Duration `json:"off_time" doc:"how long the board is off before power on"`
+	JobTimeout       Duration `json:"job_timeout" doc:"start to verdict"`
+	Linger           Duration `json:"linger" doc:"how long the console is read after the verdict"`
+	LinuxTimeout     Duration `json:"linux_timeout" doc:"power on to the linux_ready line"`
+	RecoverTries     int      `json:"recover_tries" doc:"power cycles to bring Linux back"`
+	LinuxReady       string   `json:"linux_ready" doc:"pattern of the console line that says Linux is up"`
+	Pass             []string `json:"pass" doc:"patterns of a console line that passes the kernel"`
+	Fail             []string `json:"fail" doc:"patterns of a console line that fails the kernel"`
 	UserlandDir      string   `json:"userland_dir"`       // roots and the served root link
 	UserlandBootArgs string   `json:"userland_boot_args"` // mount the served root
 	UserlandTest     string   `json:"userland_test"`      // rc command the booted system runs

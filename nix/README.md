@@ -98,6 +98,12 @@ is nothing to test, the lab says so in a reply.
   - `nixy boot -target NAME kernel` and `nixy boot -list`: the same on
     another machine of the configuration, a QEMU, an ET-SoC-1 card or
     another U-Boot board (see `BOOT.md`).
+  - `nixy boot -target qemu-amd64 [-i] [-set key=value ...]`: boots
+    the checkout that nixy runs in on QEMU, as it is built (see
+    "QEMU"); `-set help` lists a target's keys.
+  - `nixy boot -i`: gives the console to the terminal instead of
+    judging it, on any target whose console can be typed at; `^]`
+    leaves.
   - `nixy boot -recover`: power-cycles the board into Linux.
   - `nixy boot -userland root-riscv64.tar.gz kernel`: on the
     controller, a userland job by hand.
@@ -154,7 +160,7 @@ and import nothing of each other:
 | `internal/boardexec` | the executor of the BeagleV-Fire: boots the build's kernel through the agent (or a local board) and judges the console |
 | `internal/executor/executortest` | a fake executor, and `Conformance`, the tests every executor must pass |
 | `internal/github`, `internal/state` | GitHub's API (`internal/githubtest` fakes the server) and the jobs, kept across restarts |
-| `internal/qemu`, `internal/expect`, `internal/kcheck` | for the tests of the kernels: starts QEMU machines (a RISC-V `Machine` with an edited device tree; a `Boot`, a kernel on its root, as `.github/ci/qemu` starts it), a console to wait on and type into, and checks of the console that the QEMU tests and the ET-SoC-1's share |
+| `internal/qemu`, `internal/expect`, `internal/kcheck` | for the tests of the kernels: starts QEMU machines (a RISC-V `Machine` with an edited device tree; a `Boot`, a kernel on its root, as `nixy boot` starts it), a console to wait on and type into, and checks of the console that the QEMU tests and the ET-SoC-1's share |
 
 `LIFECYCLE.md` is the account of what the controller does and when: the
 job's states and its check run, every event it logs and the calls on
@@ -186,15 +192,29 @@ The CI tests the kernels on QEMU with the Go tests of `service/qtest`:
 the smoke tests of 386, amd64, arm64 and riscv64, and the machines of
 the RISC-V kernel tests (device trees, harts, RAM banks, PCIe, the
 Maxion).  The CI's shell and Tcl scripts that did it are gone;
-`.github/ci/qemu` stays as the launcher that a developer runs.  It boots
-the binaries at the top of a checkout, with its `.github/ci/cpu.nvram`:
-`-386`, `-amd64`, `-arm64` or `-riscv64`, `-smp n`, `-cpuwait`,
-`-nonet`, `-vga`, `-kitty` or `-kitty-uart`, `-emu` and `-x [n]`, and
-the environment `ROOT`, `KERNEL`, `MEM`, `SMP`, `SERIAL` and `SERVICE`.
-`qemu.Boot` starts the same machine from Go, and `TestLauncher` in
-`internal/qemu` runs the launcher with a QEMU that writes its arguments
-out and fails if `Boot`'s differ, for every architecture, with and
-without KVM.
+`nixy boot` is the launcher that a developer runs.  Its targets
+`qemu-386`, `qemu-amd64`, `qemu-arm64` and `qemu-riscv64` need no
+configuration: they boot the binaries at the top of the 9front checkout
+that holds the working directory, with nixy's own nvram (the test
+credentials, `internal/qemu/cpu.nvram`), and the root's kernel
+(`amd64/9pc64` and the like) unless one is named:
+
+    nixy boot -target qemu-amd64 -i
+    nixy boot -target qemu-riscv64 -i -set smp=4 -set mem=2G riscv64/9rva23
+    nixy boot -target qemu-amd64 -i -set display=kitty -set kitty_scale=2
+    nixy boot -target qemu-amd64 -i -set cpuwait=true
+
+`-set key=value` sets a key of the target's stanza, over its
+configuration (`cpuwait`, `no_net`, `smp`, `mem`, `service`, `display`
+`vga`, `kitty` or `kitty-uart`, `kitty_emu`, `kitty_scale`, `serial`,
+`root`, `kernel`...); `-set help` lists the keys with their values and
+what they do.  Without `-i` the console is judged as a job's is, by the
+shell's prompt.  `qemu.Boot` makes the command, and `TestLauncher` in
+`internal/qemu` holds it to the shell launcher that the CI had,
+`.github/ci/qemu` (in the history): `testdata/launcher.json` is that
+launcher's command, for each of its options and their combinations, for
+every architecture, with and without KVM, or its refusal, recorded with
+a QEMU that wrote its arguments out.
 
 `nixy build ARCH amd64.tar.gz` builds an architecture's userland and
 kernels, as `kernel.yml` does for each, at the top of a fresh checkout
@@ -265,9 +285,9 @@ compiled with QEMU's random `rng-seed` fixed, the same bytes.
 the `root-ARCH.tar.gz` that the CI packs (`-roots DIR`, `QTEST_ROOTS`),
 once for each kernel, writes cpurc's last hook (`cfg/9/cpustart`),
 which runs glenda's `smoke` script, boots the kernel on that root over
-QEMU's virtio-9p with the devices of `.github/ci/qemu` (`qemu.Boot`:
-KVM where the host has it for the architecture, and the same CPUs and
-boards as the launcher otherwise), and waits for `BATCH-PASS`.
+QEMU's virtio-9p with the devices of `nixy boot`'s targets (`qemu.Boot`:
+KVM where the host has it for the architecture, and otherwise the CPUs
+and boards that the shell launcher emulated), and waits for `BATCH-PASS`.
 `BATCH-FAIL`, a panic, the machine ending or ten minutes without it
 fail the test, and so does a `-run` that names none of the smoke tests.
 The subtests are named `TestSmoke/ARCH/KERNEL`, as the job runs them.

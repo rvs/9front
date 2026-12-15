@@ -38,6 +38,9 @@ type Style struct {
 	// Shared says that the machines of the style are hardware that
 	// one boot at a time may use, so that they are locked by default.
 	Shared bool
+	// Keys are the keys of a stanza of the style, with their values
+	// in params, for a person to read; the error is params'.
+	Keys func(what string, params map[string]json.RawMessage) ([]config.Key, error)
 	// Parse makes the target from the keys of the stanza, which it
 	// reads and checks but does not use: nothing is opened until the
 	// target is.  It sets what the style knows, which is everything
@@ -69,6 +72,14 @@ type Target struct {
 	Userland bool // a root to boot on
 	Script   bool // an rc script to run instead of the tests
 	BootArgs bool // the kernel's command line
+	// Kernel says that a job may have no kernel: the machine has one.
+	Kernel bool
+
+	// Typed says that the machine's console can be typed at: given
+	// to a person, with boot.Attach.  Attended, if not empty, is why
+	// the machine can only be booted that way.
+	Typed    bool
+	Attended string
 
 	// Check says whether a kernel is in the format that the machine
 	// boots, before the machine is used; nil if the style has no way
@@ -79,14 +90,18 @@ type Target struct {
 	// the machine; empty if it needs none.
 	Lock string
 
-	open func() (boot.Runner, func(), error)
+	open func(typed bool) (boot.Runner, func(), error)
 }
 
 // Open takes the machine in hand, ports and all, and returns what boots
-// jobs on it and the function that gives it up.  The caller holds the
-// lock.
-func (t *Target) Open() (boot.Runner, func(), error) {
-	r, closeIt, err := t.open()
+// jobs on it and the function that gives it up.  If typed, the console
+// is opened for typing at too, and the Runner is a boot.Machine for
+// boot.Attach.  The caller holds the lock.
+func (t *Target) Open(typed bool) (boot.Runner, func(), error) {
+	if typed && !t.Typed {
+		return nil, nil, fmt.Errorf("the console of %s cannot be typed at", t.Name)
+	}
+	r, closeIt, err := t.open(typed)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -104,7 +119,7 @@ type Info struct {
 }
 
 // List returns the targets of the configuration, the board first and the
-// others by name.
+// others by name, then the built-in ones that it does not replace.
 func List(cfg *config.Config) []Info {
 	u, _ := style("uboot")
 	l := []Info{{Name: config.Board, Style: u.Name, Doc: u.Doc}}
@@ -125,27 +140,29 @@ func List(cfg *config.Config) []Info {
 		}
 		l = append(l, Info{Name: n, Style: st[n].Style, Doc: doc})
 	}
+	for _, a := range builtins {
+		if _, ok := st["qemu-"+a]; !ok {
+			l = append(l, Info{Name: "qemu-" + a, Style: qemuStyle.Name, Doc: "QEMU of " + a + ", booting the checkout nixy runs in"})
+		}
+	}
 	return l
 }
 
-// Find returns the target called name, without opening it.
-func Find(cfg *config.Config, name string, log *slog.Logger) (*Target, error) {
+// Find returns the target called name, without opening it.  The keys
+// of set replace those of its stanza; their values are text, as typed.
+func Find(cfg *config.Config, name string, set map[string]string, log *slog.Logger) (*Target, error) {
 	if name == config.Board {
-		return findBoard(cfg, log), nil
+		return findBoard(cfg, values(cfg.LabKeys(), set), log)
 	}
-	s, ok := cfg.Stanzas()[name]
-	if !ok {
-		return nil, fmt.Errorf("target: no target %q, only %s", name, names(cfg))
-	}
-	st, ok := style(s.Style)
-	if !ok {
-		var have []string
-		for _, k := range Styles() {
-			have = append(have, k.Name)
-		}
-		return nil, fmt.Errorf("config: targets.%s: no style %q, only %s", name, s.Style, strings.Join(have, ", "))
+	s, st, err := stanza(cfg, name)
+	if err != nil {
+		return nil, err
 	}
 	params := maps(s.Params)
+	keys, _ := st.Keys("", nil)
+	for k, v := range values(keys, set) {
+		params[k] = v
+	}
 	lock, err := lockOf(cfg, name, params, st.Shared)
 	if err != nil {
 		return nil, err
@@ -156,6 +173,78 @@ func Find(cfg *config.Config, name string, log *slog.Logger) (*Target, error) {
 	}
 	t.Name, t.Style, t.Lock = name, st.Name, lock
 	return t, nil
+}
+
+// Keys are the keys of the target called name, with their values in its
+// stanza, for a person to read.
+func Keys(cfg *config.Config, name string) ([]config.Key, error) {
+	if name == config.Board {
+		if cfg.Agent != "" {
+			return nil, fmt.Errorf("the board is the agent %s's: its keys are in the agent's config", cfg.Agent)
+		}
+		return cfg.LabKeys(), nil
+	}
+	s, st, err := stanza(cfg, name)
+	if err != nil {
+		return nil, err
+	}
+	params := maps(s.Params)
+	lock := config.Key{Name: "lock", Type: "string", Doc: "the file of state_dir held while the machine is used"}
+	if st.Shared {
+		lock.Value = `"lock-` + name + `"`
+	}
+	if v, ok := params["lock"]; ok {
+		lock.Value = string(v)
+		delete(params, "lock")
+	}
+	keys, err := st.Keys("config: targets."+name, params)
+	if err != nil {
+		return nil, err
+	}
+	return append(keys, lock), nil
+}
+
+// stanza is the stanza of the target called name, and its style.
+func stanza(cfg *config.Config, name string) (config.Stanza, Style, error) {
+	s, ok := cfg.Stanzas()[name]
+	if !ok {
+		if s, ok = builtin(name); !ok {
+			return s, Style{}, fmt.Errorf("target: no target %q, only %s", name, names(cfg))
+		}
+	}
+	st, ok := style(s.Style)
+	if !ok {
+		var have []string
+		for _, k := range Styles() {
+			have = append(have, k.Name)
+		}
+		return s, st, fmt.Errorf("config: targets.%s: no style %q, only %s", name, s.Style, strings.Join(have, ", "))
+	}
+	return s, st, nil
+}
+
+// values are the JSON of the values of set: the text itself for a key
+// that is a string, else config.Value of it.
+func values(keys []config.Key, set map[string]string) map[string]json.RawMessage {
+	str := map[string]bool{"lock": true}
+	for _, k := range keys {
+		str[k.Name] = k.Type == "string"
+	}
+	m := make(map[string]json.RawMessage, len(set))
+	for k, v := range set {
+		if str[k] {
+			m[k] = text(v)
+		} else {
+			m[k] = config.Value(v)
+		}
+	}
+	return m
+}
+
+// text is the JSON string of s.
+func text(s string) json.RawMessage {
+	b, _ := json.Marshal(s)
+	return b
 }
 
 func names(cfg *config.Config) string {

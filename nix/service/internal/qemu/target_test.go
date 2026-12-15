@@ -1,11 +1,13 @@
 package qemu
 
 import (
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -77,8 +79,8 @@ func text(r boot.Report) string {
 const prompt = `printf '%% '; exec sleep 30`
 
 func TestTargetBootsTheJobsKernelOnTheTargetsRoot(t *testing.T) {
-	tr := target(t, `echo "OpenSBI"; echo "kernel $(cat $kernel)"; echo "root $(cd $root && ls -A | tr '\n' ' ')"; echo "nvram ${nvram#$root/}"
-`+prompt, tarball(t, "rc/lib", ".github/ci/cpu.nvram"))
+	tr := target(t, `echo "OpenSBI"; echo "kernel $(cat $kernel)"; echo "root $(cd $root && ls -A | tr '\n' ' ')"; echo "nvram ${nvram##*/} $(cmp $nvram `+nvramFile(t)+` && echo nixy)"
+`+prompt, tarball(t, "rc/lib"))
 	r, err := boot.Run(t.Context(), tr, boot.Job{Nonce: "n", Kernel: []byte("KERNEL")})
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +88,7 @@ func TestTargetBootsTheJobsKernelOnTheTargetsRoot(t *testing.T) {
 	if r.Verdict != console.Pass || !r.Healthy {
 		t.Fatalf("verdict %v (%s), healthy %v: %s", r.Verdict, r.Reason, r.Healthy, text(r))
 	}
-	for _, want := range []string{"kernel KERNEL", "root .github rc ", "nvram .github/ci/cpu.nvram"} {
+	for _, want := range []string{"kernel KERNEL", "root rc ", "nvram qemu.nvram nixy"} {
 		if !strings.Contains(text(r), want) {
 			t.Errorf("console lacks %q: %s", want, text(r))
 		}
@@ -211,4 +213,92 @@ func TestTargetRecover(t *testing.T) {
 	if ok, _ := tr.Recover(t.Context()); ok {
 		t.Error("a qemu that is not there is ready")
 	}
+}
+
+// nvramFile is a copy of Nvram.
+func nvramFile(t *testing.T) string {
+	p := filepath.Join(t.TempDir(), "nvram")
+	if err := os.WriteFile(p, Nvram, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func TestTargetBootsTheRootsKernelWithoutTheJobs(t *testing.T) {
+	root := t.TempDir()
+	os.MkdirAll(filepath.Join(root, "riscv64"), 0o755)
+	os.WriteFile(filepath.Join(root, "riscv64/9rva23"), []byte("ROOT'S"), 0o644)
+	os.WriteFile(filepath.Join(root, "riscv64/9rva23cpuwait"), []byte("CPUWAIT"), 0o644)
+	os.WriteFile(filepath.Join(root, "own"), []byte("OWN"), 0o644)
+	for _, c := range []struct {
+		kernel  string
+		cpuwait bool
+		want    string
+	}{
+		{"", false, "kernel ROOT'S"},
+		{"", true, "kernel CPUWAIT"},
+		{filepath.Join(root, "own"), false, "kernel OWN"},
+	} {
+		tr := target(t, `echo "kernel $(cat $kernel)"; `+prompt, root)
+		tr.Boot.Kernel, tr.Boot.CPUWait = c.kernel, c.cpuwait
+		r, err := boot.Run(t.Context(), tr, boot.Job{Nonce: "n"})
+		if err != nil || r.Verdict != console.Pass {
+			t.Fatalf("%v, %+v", err, r.Result)
+		}
+		if !strings.Contains(text(r), c.want) {
+			t.Errorf("%+v: console %s", c, text(r))
+		}
+	}
+}
+
+func TestTargetCanBeTypedAt(t *testing.T) {
+	tr := target(t, `echo "booted"; exec cat`, t.TempDir())
+	in, typist := io.Pipe()
+	var out strings.Builder
+	screen := &syncWriter{w: &out}
+	done := make(chan error, 1)
+	go func() {
+		done <- boot.Attach(t.Context(), tr, boot.Job{Nonce: "n", Kernel: []byte("K")}, boot.Terminal{In: in, Out: screen})
+	}()
+	echoed := func(want string) {
+		for i := 0; i < 500 && !strings.HasSuffix(screen.String(), want); i++ {
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	typist.Write([]byte("hello\n"))
+	echoed("hello\n")
+	typist.Write([]byte("bye\n"))
+	echoed("bye\n")
+	typist.Write([]byte("\x1dnot this\n"))
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("^] did not leave the console")
+	}
+	if got := screen.String(); got != "booted\nhello\nbye\n" {
+		t.Errorf("console %q", got)
+	}
+	if ents, _ := os.ReadDir(tr.Dir); len(ents) != 0 {
+		t.Errorf("left in Dir: %v", ents)
+	}
+}
+
+type syncWriter struct {
+	mu sync.Mutex
+	w  *strings.Builder
+}
+
+func (s *syncWriter) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.w.String()
+}
+
+func (s *syncWriter) Write(b []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.w.Write(b)
 }

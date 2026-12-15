@@ -80,7 +80,6 @@ func smoke(t *testing.T, arch, kernel string) {
 		Arch:    arch,
 		Kernel:  filepath.Join(dir, arch, kernel),
 		Root:    dir,
-		Nvram:   filepath.Join(dir, ".github/ci/cpu.nvram"),
 		Service: "cpu",
 		Binary:  qemubin(arch),
 	}

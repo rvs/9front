@@ -2,6 +2,7 @@ package qemu
 
 import (
 	"context"
+	_ "embed"
 	"fmt"
 	"io"
 	"math"
@@ -16,24 +17,80 @@ import (
 )
 
 // A Boot is a kernel booted on a root that it mounts over virtio-9p,
-// with the CI's nvram and a network card: the machine that
-// .github/ci/qemu makes, for each of the architectures that have a
+// with an nvram and a network card, for the architectures that have a
 // smoke test.  A zero field takes the default noted by it.
 type Boot struct {
 	Arch    string    // 386, amd64, arm64 or riscv64
 	Kernel  string    // file to boot; arm64's is the .u beside it
 	Root    string    // directory the kernel mounts as its root
-	Nvram   string    // file of the nvram drive, .github/ci/cpu.nvram
+	Nvram   string    // file of the nvram drive; Nvram's contents, written in Dir
 	Service string    // the kernel's service= setting; terminal
-	Args    string    // the kernel's command line, instead of the one Service and the nvram make
+	Args    string    // the kernel's command line, instead of the one the other fields make
 	Mem     string    // RAM; 512M
 	SMP     int       // CPUs; 1
 	NoNet   bool      // no network card
 	Accel   string    // tcg, kvm, hvf, nvmm or whpx; whatever the host runs
 	Binary  string    // the qemu-system of the architecture
-	Dir     string    // for arm64's boot parameters
+	Dir     string    // for arm64's boot parameters and the nvram
 	Name    string    // their prefix; qemu
 	Log     io.Writer // gets what the console prints, if not nil
+
+	// CPUWait boots a cpu server that waits for its root on the
+	// network, on the host's port 17019, instead of mounting Root.
+	CPUWait bool
+	// Display is none, vga for an x86 VGA window, or kitty or
+	// kitty-uart for graphics in a kitty terminal on QEMU's standard
+	// input and output: over a virtio serial port, or over the x86
+	// COM2.
+	Display    string
+	KittyEmu   bool   // kitty's emulated keyboard; always on macOS
+	KittyScale int    // kitty's scale, 1 to 8; the kernel's if 0
+	Serial     string // where the console goes; stdio, or with kitty .qemu.console.log in Root
+}
+
+// Nvram is the nvram of the tests' machines: authid glenda, authdom
+// front and the dp9ik key of the password glen||glenda, public test
+// credentials, with no secstore or p9sk1 key.
+//
+//go:embed cpu.nvram
+var Nvram []byte
+
+// Kernel is the file, in a root, of the kernel that the machine boots
+// by default.
+func Kernel(arch string, cpuwait bool) (string, error) {
+	base := map[string]string{"386": "9pc", "amd64": "9pc64", "arm64": "9qemu", "riscv64": "9rva23"}[arch]
+	if base == "" {
+		return "", fmt.Errorf("qemu: no architecture %q", arch)
+	}
+	if cpuwait {
+		base += "cpuwait"
+	}
+	return filepath.Join(arch, base), nil
+}
+
+// Check refuses what the machines cannot do.
+func (b Boot) Check() error {
+	x86 := b.Arch == "386" || b.Arch == "amd64"
+	kitty := b.Display == "kitty" || b.Display == "kitty-uart"
+	switch {
+	case b.Display != "" && b.Display != "vga" && !kitty:
+		return fmt.Errorf("qemu: display %q is not vga, kitty or kitty-uart", b.Display)
+	case b.Display == "vga" && !x86:
+		return fmt.Errorf("qemu: display vga is for x86 kernels")
+	case b.Display == "kitty-uart" && !x86:
+		return fmt.Errorf("qemu: display kitty-uart needs an x86 COM2; use kitty on ARM64 or RISC-V")
+	case b.CPUWait && b.Arch != "amd64" && b.Arch != "riscv64":
+		return fmt.Errorf("qemu: cpuwait is available for amd64 and riscv64")
+	case b.CPUWait && b.NoNet:
+		return fmt.Errorf("qemu: cpuwait needs networking")
+	case b.CPUWait && kitty:
+		return fmt.Errorf("qemu: kitty needs a terminal kernel, not cpuwait")
+	case (b.KittyEmu || b.KittyScale != 0) && !kitty:
+		return fmt.Errorf("qemu: kitty_emu and kitty_scale need display kitty or kitty-uart")
+	case b.KittyScale < 0 || b.KittyScale > 8:
+		return fmt.Errorf("qemu: kitty_scale is an integer from 0 to 8")
+	}
+	return nil
 }
 
 // An arch is what differs between the machines: the qemu that runs
@@ -92,18 +149,52 @@ func (b Boot) Cmdline(ctx context.Context) ([]string, error) {
 	if !ok {
 		return nil, fmt.Errorf("qemu: no architecture %q", b.Arch)
 	}
+	if err := b.Check(); err != nil {
+		return nil, err
+	}
 	b = b.withDefaults()
 	if b.Binary == "" {
 		b.Binary = a.binary
 	}
+	if b.Nvram == "" {
+		var err error
+		if b.Nvram, err = b.writeNvram(); err != nil {
+			return nil, err
+		}
+	}
+	kitty := strings.HasPrefix(b.Display, "kitty")
+	serial := b.Serial
+	switch {
+	case serial != "":
+	case kitty:
+		serial = "file:" + filepath.Join(b.Root, ".qemu.console.log")
+	default:
+		serial = "stdio"
+	}
 	cmdline := b.Args
 	if cmdline == "" {
-		cmdline = "console=0 user=glenda service=" + b.Service + " nobootprompt=virtio9p nvram=/dev/sdF0/data"
+		cmdline = b.cmdline(kitty)
 	}
-	args := []string{
-		"-m", b.Mem, "-smp", strconv.Itoa(b.SMP), "-display", "none", "-monitor", "none", "-serial", "stdio", "-no-reboot",
+	display := []string{"-display", "none"}
+	if b.Display == "vga" {
+		display = []string{"-vga", "std"}
+	}
+	args := slices.Concat([]string{"-m", b.Mem, "-smp", strconv.Itoa(b.SMP)}, display, []string{
+		"-monitor", "none", "-serial", serial, "-no-reboot",
 		"-drive", "file=" + b.Nvram + ",if=none,id=nvram,format=raw,readonly=on",
 		"-device", "virtio-blk-pci,drive=nvram,disable-legacy=on",
+	})
+	switch {
+	case b.Display == "kitty-uart":
+		args = append(args, "-serial", "stdio")
+	case kitty:
+		// The x86 COM2 has no backend, as with kitty-uart.
+		if b.Arch == "386" || b.Arch == "amd64" {
+			args = append(args, "-serial", "null")
+		}
+		args = append(args, "-chardev", "stdio,id=kitty,signal=off",
+			"-device", "virtio-serial-pci,id=kittyserial,disable-legacy=on,max_ports=2",
+			"-device", "virtserialport,bus=kittyserial.0,chardev=kitty,nr=1,name=org.9front.kitty")
 	}
 	if b.Arch == "arm64" {
 		// QEMU ignores -append for Plan 9 uImages: the kernel reads
@@ -125,17 +216,63 @@ func (b Boot) Cmdline(ctx context.Context) ([]string, error) {
 	args = append(args, a.board...)
 	args = append(args, cpu...)
 	args = append(args, a.bios...)
-	args = append(args,
-		"-fsdev", "local,id=root,path="+b.Root+",security_model=none",
-		"-device", "virtio-9p-pci,fsdev=root,mount_tag=root,disable-legacy=on")
+	if !b.CPUWait {
+		args = append(args,
+			"-fsdev", "local,id=root,path="+b.Root+",security_model=none",
+			"-device", "virtio-9p-pci,fsdev=root,mount_tag=root,disable-legacy=on")
+	}
+	netdev := "user,id=net0"
+	if b.CPUWait {
+		netdev += ",hostfwd=tcp:127.0.0.1:17019-:17019"
+	}
 	if b.NoNet {
 		args = append(args, "-nic", "none")
 	} else {
 		args = append(args,
 			"-device", "virtio-net-pci,netdev=net0,mac=52:54:00:12:34:56,disable-legacy=on,romfile=",
-			"-netdev", "user,id=net0")
+			"-netdev", netdev)
 	}
 	return append([]string{b.Binary}, args...), nil
+}
+
+// cmdline is the kernel's command line that the fields make.
+func (b Boot) cmdline(kitty bool) string {
+	s := "console=0 user=glenda service=" + b.Service + " nobootprompt=virtio9p"
+	if b.CPUWait {
+		s = "console=0 user=glenda service=cpu nobootprompt=cpuwait"
+	}
+	s += " nvram=/dev/sdF0/data"
+	switch {
+	case b.Display == "kitty-uart":
+		s += " kittyuart=1 monitor=kitty"
+	case kitty:
+		s += " kittyuart=virtserialport1 monitor=kitty"
+	case b.Display == "vga":
+		s += " monitor=vesa vgasize=1920x1080x32 mouseport=ps2intellimouse"
+	}
+	if kitty && b.KittyScale != 0 {
+		s += " kittyscale=" + strconv.Itoa(b.KittyScale)
+	}
+	if kitty && (b.KittyEmu || runtime.GOOS == "darwin") {
+		s += " kittyemu=1"
+	}
+	return s
+}
+
+// writeNvram writes Nvram in Dir for a machine that has no nvram file.
+func (b Boot) writeNvram() (string, error) {
+	if err := b.needDir("the nvram"); err != nil {
+		return "", err
+	}
+	name := filepath.Join(b.Dir, b.Name+".nvram")
+	return name, os.WriteFile(name, Nvram, 0644)
+}
+
+func (b Boot) needDir(what string) error {
+	if b.Dir == "" {
+		return fmt.Errorf("qemu: no Dir for %s of %s", what, b.Name)
+	}
+	return os.MkdirAll(b.Dir, 0755)
 }
 
 // Start boots b.  The machine is killed when ctx is done or on Close.
@@ -155,10 +292,7 @@ func (b Boot) params(cmdline string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if b.Dir == "" {
-		return "", fmt.Errorf("qemu: no Dir for the parameters of %s", b.Name)
-	}
-	if err := os.MkdirAll(b.Dir, 0755); err != nil {
+	if err := b.needDir("the parameters"); err != nil {
 		return "", err
 	}
 	var s strings.Builder

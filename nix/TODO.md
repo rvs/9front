@@ -95,20 +95,17 @@ each would take:
   they would be a step of the smoke job, which has the roots, with
   `-run '^TestBootTarget'`: a change of `smoke.yml`, which is the owner's.
 
-### The CI keeps a shell launcher
+### The module's tests run by hand
 
 The smoke tests and the kernel tests are Go tests (`service/qtest`), run by
-`smoke.yml`, and `kernel.yml` builds with `nixy build`.  Left:
+`smoke.yml`; `kernel.yml` builds with `nixy build`, and `nixy boot` is the
+launcher a developer runs.  Left:
 
-- `.github/ci/qemu`, the launcher a developer runs, with VGA, kitty, the
-  emulator and `-x`, is shell.  `qemu.Boot` makes the command that the CI
-  needs and `TestLauncher` fails if the two differ, but only for what the CI
-  uses; a Go launcher with every option would be what phase 2 deleted.
 - No workflow runs `go vet ./... && go test ./...` in `service`, so
-  `TestLauncher`, which holds `Boot` to the launcher, `nixy build`'s test of
-  how it reads the console, and the rest of the module's tests run where
-  somebody runs them.  The CI runs only `go test ./qtest`.  A workflow for the
-  module is small.
+  `TestLauncher`, which holds `Boot` to the shell launcher it replaced,
+  `nixy build`'s test of how it reads the console, and the rest of the
+  module's tests run where somebody runs them.  The CI runs only `go test
+  ./qtest`.  A workflow for the module is small.
 
 ## Found, not fixed
 

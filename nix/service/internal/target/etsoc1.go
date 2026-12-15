@@ -12,32 +12,40 @@ import (
 	"nixy/internal/etsoc1"
 )
 
+// etKeys are the keys of an etsoc1 stanza.
+type etKeys struct {
+	Host      string          `json:"host" doc:"ssh destination of the card's host; required"`
+	SSH       string          `json:"ssh" doc:"the ssh program; ssh"`
+	Console   string          `json:"console" doc:"the Maxion's UART, on the host; required"`
+	SP        string          `json:"sp" doc:"the service processor's UART, logged if given"`
+	Baud      int             `json:"baud" doc:"the UARTs' rate; 115200"`
+	TypeDelay config.Duration `json:"type_delay" doc:"pause after each byte typed at the polled console; 30ms"`
+	Busy      []string        `json:"busy" doc:"pgrep -f patterns of the host's processes that mean the card is in use; the SDK's"`
+	Guard     string          `json:"guard" doc:"sh command, run here, that must succeed before the card is used"`
+	Keep      bool            `json:"keep" doc:"leave 9front running after the boot instead of stopping the Maxion's cores"`
+	Firmware  string          `json:"firmware" doc:"OpenSBI's fw_jump.bin; required"`
+	DTB       string          `json:"dtb" doc:"the device tree to boot with, instead of the one the layout makes"`
+	All       bool            `json:"all" doc:"give 9front all of the card's DRAM, not the GiB it loads in"`
+	Harts     int             `json:"harts" doc:"how many of the four harts 9front starts"`
+	BootArgs  string          `json:"boot_args" doc:"the kernel's command line, instead of the layout's"`
+	Out       string          `json:"out" doc:"directory for the logs and the device tree of the last boot; state_dir/NAME"`
+	Pass      []string        `json:"pass" doc:"patterns of a console line that passes the kernel; bootrc's prompt"`
+	Fail      []string        `json:"fail" doc:"patterns of a console line that fails the kernel; a panic"`
+	Timeout   config.Duration `json:"timeout" doc:"each wait for the console, and start to verdict; 2m"`
+	Linger    config.Duration `json:"linger" doc:"how long the console is read after the verdict; 1s"`
+}
+
 var etStyle = Style{
 	Name:   "etsoc1",
 	Doc:    "an Esperanto ET-SoC-1 card: the firmware and kernel are loaded by et-maxion over ssh, and the Maxion's UART judged",
 	Shared: true,
+	Keys: func(what string, params map[string]json.RawMessage) ([]config.Key, error) {
+		var p etKeys
+		err := config.Decode(what, params, &p)
+		return config.Keys(&p, nil), err
+	},
 	Parse: func(cfg *config.Config, name string, params map[string]json.RawMessage) (*Target, error) {
-		var p struct {
-			Host      string          `json:"host"`
-			SSH       string          `json:"ssh"`
-			Console   string          `json:"console"`
-			SP        string          `json:"sp"`
-			Baud      int             `json:"baud"`
-			TypeDelay config.Duration `json:"type_delay"`
-			Busy      []string        `json:"busy"`
-			Guard     string          `json:"guard"`
-			Keep      bool            `json:"keep"`
-			Firmware  string          `json:"firmware"`
-			DTB       string          `json:"dtb"`
-			All       bool            `json:"all"`
-			Harts     int             `json:"harts"`
-			BootArgs  string          `json:"boot_args"`
-			Out       string          `json:"out"`
-			Pass      []string        `json:"pass"`
-			Fail      []string        `json:"fail"`
-			Timeout   config.Duration `json:"timeout"`
-			Linger    config.Duration `json:"linger"`
-		}
+		var p etKeys
 		what := "config: targets." + name
 		if err := config.Decode(what, params, &p); err != nil {
 			return nil, err
@@ -78,6 +86,6 @@ var etStyle = Style{
 		if _, err := t.Layout.DTS(); err != nil && dtb == nil {
 			return nil, fmt.Errorf("%s: %w", what, err)
 		}
-		return &Target{BootArgs: dtb == nil, open: func() (boot.Runner, func(), error) { return boot.Runs(t), nil, nil }}, nil
+		return &Target{BootArgs: dtb == nil, Typed: true, open: func(bool) (boot.Runner, func(), error) { return boot.Runs(t), nil, nil }}, nil
 	},
 }

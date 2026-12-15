@@ -17,7 +17,8 @@ nixy is original work except for the third-party code listed here.
   branch `et` of aifoundry-org/9front (at `761e2b61f`) until they were
   replaced by the Go tests, and are in its history.  `Boot` in
   `service/internal/qemu` makes the command of 9front's
-  `.github/ci/qemu`, which is still there.
+  `.github/ci/qemu`, which it replaced, and `cpu.nvram` beside it is
+  that directory's.
 - The tests `forkwake`, `regs` and `maxion/cpuwait` have no fragment in
   `et` at `761e2b61f`: they come from the lab's former Go tests.  Those
   were translations of 9front's `.github/ci/qemutest/*.t` (branch `et`

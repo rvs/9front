@@ -29,6 +29,7 @@ type fake struct {
 	timeout  time.Duration
 	linger   time.Duration
 	judge    console.Judge
+	input    io.Writer
 }
 
 func (f *fake) call(s string) {
@@ -64,6 +65,7 @@ func (f *fake) Prepare(ctx context.Context, job Job) (*Boot, error) {
 			return f.stopOK, f.stopWhy, f.stopErr
 		},
 		Close:   func() { f.call("close") },
+		Input:   f.input,
 		Timeout: f.timeout,
 		Linger:  f.linger,
 		Judge:   f.judge,

@@ -43,7 +43,7 @@ func runAgent(args []string) error {
 		return err
 	}
 	defer l.Close()
-	b, closeBoard, err := target.Board(cfg)
+	b, closeBoard, err := target.Board(cfg, false)
 	if err != nil {
 		return err
 	}

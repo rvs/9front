@@ -2,9 +2,11 @@ package qemu
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -204,7 +206,7 @@ func TestBootHardware(t *testing.T) {
 func TestBootStart(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	v, err := Boot{Arch: "386", Binary: fake(t), Kernel: "k", Accel: "tcg"}.Start(ctx)
+	v, err := Boot{Arch: "386", Binary: fake(t), Kernel: "k", Accel: "tcg", Dir: t.TempDir()}.Start(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,102 +215,131 @@ func TestBootStart(t *testing.T) {
 	if _, err := v.Want("bootargs is"); err != nil {
 		t.Fatal(err)
 	}
+	// qemu's standard error is copied apart from its output.
+	for i := 0; i < 50 && !strings.Contains(v.Stderr(), "args: -m 512M"); i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
 	if !strings.Contains(v.Stderr(), "args: -m 512M") {
 		t.Errorf("stderr %q", v.Stderr())
 	}
 }
 
-// launcher is .github/ci/qemu of the checkout that holds this package.
-func launcher(t *testing.T) (repo string) {
-	t.Helper()
-	d, err := os.Getwd()
+// A launcherCase is a command of the shell launcher that the CI had,
+// and what it ran: the arguments of its qemu, with the root as ROOT and
+// the nvram as NVRAM, and arm64's boot parameters; or its error.
+type launcherCase struct {
+	Name, Arch, Probe, Env, Args string
+	Argv                         []string
+	Ini, Error                   string
+}
+
+// boot is the Boot of the launcher's flags and environment.
+func (c launcherCase) boot() (Boot, bool) {
+	b := Boot{Root: "ROOT", Nvram: "NVRAM", Name: ".qemu"}
+	for _, kv := range strings.Fields(c.Env) {
+		k, v, _ := strings.Cut(kv, "=")
+		v = strings.ReplaceAll(v, "ROOT", b.Root)
+		switch k {
+		case "SERVICE":
+			b.Service = v
+		case "MEM":
+			b.Mem = v
+		case "KERNEL":
+			b.Kernel = v
+		case "SERIAL":
+			b.Serial = v
+		}
+	}
+	args := strings.Fields(c.Args)
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "-smp":
+			i++
+			b.SMP, _ = strconv.Atoi(args[i])
+		case a == "-nonet":
+			b.NoNet = true
+		case a == "-cpuwait":
+			b.CPUWait = true
+		case a == "-emu":
+			b.KittyEmu = true
+		case a == "-vga" || a == "-kitty" || a == "-kitty-uart":
+			if b.Display != "" {
+				return b, false
+			}
+			b.Display = a[1:]
+		case a == "-x" && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-"):
+			i++
+			b.KittyScale, _ = strconv.Atoi(args[i])
+		case a == "-x":
+			b.KittyScale = 1
+		case strings.HasPrefix(a, "-x"):
+			b.KittyScale, _ = strconv.Atoi(a[2:])
+		default:
+			b.Arch = a[1:]
+		}
+	}
+	if b.Kernel == "" {
+		k, err := Kernel(b.Arch, b.CPUWait)
+		if err != nil {
+			k = "none"
+		}
+		b.Kernel = filepath.Join(b.Root, k)
+	}
+	return b, true
+}
+
+// TestLauncher checks that Boot runs what the CI's shell launcher ran,
+// flag for flag, for every architecture, emulated and on hardware, and
+// refuses what it refused.  The cases are its commands on linux/amd64.
+func TestLauncher(t *testing.T) {
+	f, err := os.ReadFile("testdata/launcher.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for ; d != filepath.Dir(d); d = filepath.Dir(d) {
-		if _, err := os.Stat(filepath.Join(d, ".github/ci/qemu")); err == nil {
-			return d
-		}
-	}
-	t.Skip("no .github/ci/qemu above the package")
-	return ""
-}
-
-// TestLauncher checks that Boot runs what the launcher does, flag for
-// flag, for every architecture, emulated and on hardware.
-func TestLauncher(t *testing.T) {
-	repo := launcher(t)
-	if _, err := exec.LookPath("bash"); err != nil {
-		t.Skip(err)
+	var cases []launcherCase
+	if err := json.Unmarshal(f, &cases); err != nil {
+		t.Fatal(err)
 	}
 	bin := t.TempDir()
 	for _, n := range []string{"qemu-system-x86_64", "qemu-system-aarch64", "qemu-system-riscv64"} {
 		probing(t, bin, n)
 	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	for _, c := range []struct {
-		arch, kernel string
-		smp          int
-		mem, service string
-		nonet        bool
-		probe        string
-	}{
-		{"386", "386/9pc", 1, "", "cpu", false, "1"},
-		{"386", "386/9pc", 1, "", "cpu", false, "0"},
-		{"amd64", "amd64/9pc64", 1, "", "cpu", false, "1"},
-		{"amd64", "amd64/9pc64cpuwait", 1, "", "cpu", false, "0"},
-		{"amd64", "amd64/9pc64", 2, "1G", "terminal", true, "0"},
-		{"arm64", "arm64/9qemu", 1, "", "cpu", false, "1"},
-		{"arm64", "arm64/9qemu", 1, "", "cpu", false, "0"},
-		{"arm64", "arm64/9qemu", 4, "2G", "terminal", true, "1"},
-		{"riscv64", "riscv64/9rva23", 1, "", "cpu", false, "1"},
-		{"riscv64", "riscv64/9rva23cpuwait", 1, "", "cpu", false, "0"},
-		{"riscv64", "riscv64/9maxion", 2, "1G", "terminal", true, "1"},
-	} {
-		root, godir := t.TempDir(), t.TempDir()
-		out := filepath.Join(t.TempDir(), "argv")
-		t.Setenv("PROBE", c.probe)
-		t.Setenv("OUT", out)
-		args := []string{"-" + c.arch, "-smp", strconv.Itoa(c.smp)}
-		if c.nonet {
-			args = append(args, "-nonet")
-		}
-		cmd := exec.Command(filepath.Join(repo, ".github/ci/qemu"), args...)
-		cmd.Env = append(os.Environ(), "ROOT="+root, "KERNEL="+filepath.Join(root, c.kernel), "SERVICE="+c.service, "MEM="+c.mem)
-		if c.mem == "" {
-			cmd.Env = append(cmd.Env, "MEM=512M")
-		}
-		if b, err := cmd.CombinedOutput(); err != nil {
-			t.Errorf("%s: the launcher: %v: %s", c.kernel, err, b)
+	hw := runtime.GOOS == "linux" && runtime.GOARCH == "amd64"
+	for _, c := range cases {
+		what := fmt.Sprintf("%s (%s %s, probe %s)", c.Name, c.Env, c.Args, c.Probe)
+		b, ok := c.boot()
+		if !ok {
+			// One Display cannot be two, as the launcher's flags could.
 			continue
 		}
-		b, err := os.ReadFile(out)
-		if err != nil {
-			t.Errorf("%s: %v", c.kernel, err)
+		if c.Probe == "0" && !hw {
 			continue
 		}
-		// The fake writes the arguments, not the name of the qemu.
-		want := strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
-		boot := Boot{Arch: c.arch, Kernel: filepath.Join(root, c.kernel), Root: root, Service: c.service, Mem: c.mem, SMP: c.smp, NoNet: c.nonet,
-			Nvram: filepath.Join(repo, ".github/ci/cpu.nvram"), Dir: godir, Name: ".qemu"}
-		boot.Binary = filepath.Join(bin, arches[c.arch].binary)
-		got, err := boot.Cmdline(context.Background())
+		t.Setenv("PROBE", c.Probe)
+		b.Dir = t.TempDir()
+		b.Binary = filepath.Join(bin, arches[b.Arch].binary)
+		got, err := b.Cmdline(context.Background())
+		if c.Error != "" {
+			if err == nil {
+				t.Errorf("%s: no error; the launcher said %s", what, c.Error)
+			}
+			continue
+		}
 		if err != nil {
-			t.Errorf("%s: %v", c.kernel, err)
+			t.Errorf("%s: %v", what, err)
 			continue
 		}
 		got = got[1:]
 		for i := range got {
-			got[i] = strings.ReplaceAll(got[i], godir, root)
+			got[i] = strings.ReplaceAll(got[i], b.Dir, b.Root)
 		}
-		if !slices.Equal(got, want) {
-			t.Errorf("%s with probe %s:\n   Boot %s\nlauncher %s", c.kernel, c.probe, strings.Join(got, " "), strings.Join(want, " "))
+		if !slices.Equal(got, c.Argv) {
+			t.Errorf("%s:\n    Boot %s\nlauncher %s", what, strings.Join(got, " "), strings.Join(c.Argv, " "))
 		}
-		if c.arch == "arm64" {
-			a, _ := os.ReadFile(filepath.Join(godir, ".qemu.ini"))
-			b, _ := os.ReadFile(filepath.Join(root, ".qemu.ini"))
-			if len(a) == 0 || string(a) != string(b) {
-				t.Errorf("%s: parameters %q, the launcher's %q", c.kernel, a, b)
+		if b.Arch == "arm64" {
+			ini, _ := os.ReadFile(filepath.Join(b.Dir, ".qemu.ini"))
+			if string(ini) != c.Ini {
+				t.Errorf("%s: parameters %q, the launcher's %q", what, ini, c.Ini)
 			}
 		}
 	}
