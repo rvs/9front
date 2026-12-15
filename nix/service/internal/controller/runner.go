@@ -7,9 +7,9 @@ import (
 	"log/slog"
 	"time"
 
-	"bvflab/internal/executor"
-	"bvflab/internal/github"
-	"bvflab/internal/state"
+	"nixy/internal/executor"
+	"nixy/internal/github"
+	"nixy/internal/state"
 )
 
 // GitHub is what the runner needs of the API.

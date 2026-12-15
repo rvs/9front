@@ -11,8 +11,8 @@ import (
 	"syscall"
 	"time"
 
-	"bvflab/internal/agent"
-	"bvflab/internal/target"
+	"nixy/internal/agent"
+	"nixy/internal/target"
 )
 
 func journal() *slog.Logger {

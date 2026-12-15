@@ -14,9 +14,9 @@ import (
 	"regexp"
 	"time"
 
-	"bvflab/internal/boot"
-	"bvflab/internal/console"
-	"bvflab/internal/uimage"
+	"nixy/internal/boot"
+	"nixy/internal/console"
+	"nixy/internal/uimage"
 )
 
 type Config struct {

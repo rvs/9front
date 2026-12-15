@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"bvflab/internal/expect"
-	"bvflab/internal/qemu"
+	"nixy/internal/expect"
+	"nixy/internal/qemu"
 )
 
 // batchFail is how glenda's smoke script says it failed.

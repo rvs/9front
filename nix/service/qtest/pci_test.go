@@ -3,7 +3,7 @@ package qtest
 import (
 	"testing"
 
-	"bvflab/internal/qemu"
+	"nixy/internal/qemu"
 )
 
 // No PCIe host in the DT: no PCI devices.

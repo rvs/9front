@@ -10,8 +10,8 @@ import (
 	"regexp"
 	"time"
 
-	"bvflab/internal/boot"
-	"bvflab/internal/console"
+	"nixy/internal/boot"
+	"nixy/internal/console"
 )
 
 // A Target is QEMU as a boot.Machine: each job's kernel is booted as a

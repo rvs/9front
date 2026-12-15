@@ -3,7 +3,7 @@ package qtest
 import (
 	"testing"
 
-	"bvflab/internal/qemu"
+	"nixy/internal/qemu"
 )
 
 // aplicimsic is virt with an APLIC and IMSICs instead of the PLIC.

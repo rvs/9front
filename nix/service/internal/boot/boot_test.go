@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"bvflab/internal/console"
+	"nixy/internal/console"
 )
 
 // fake is a machine whose console is a pipe, and which says what the

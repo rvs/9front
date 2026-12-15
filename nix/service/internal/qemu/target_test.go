@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"bvflab/internal/boot"
-	"bvflab/internal/console"
+	"nixy/internal/boot"
+	"nixy/internal/console"
 )
 
 // scripted writes a qemu that finds the kernel, the root and the kernel's

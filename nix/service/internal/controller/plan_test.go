@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"bvflab/internal/github"
-	"bvflab/internal/state"
+	"nixy/internal/github"
+	"nixy/internal/state"
 )
 
 var now = time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)

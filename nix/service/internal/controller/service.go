@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
-	"bvflab/internal/github"
-	"bvflab/internal/state"
+	"nixy/internal/github"
+	"nixy/internal/state"
 )
 
 // Lister is what the service needs of the API to find work.

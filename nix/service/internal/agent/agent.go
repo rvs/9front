@@ -10,7 +10,7 @@ import (
 	"slices"
 	"time"
 
-	"bvflab/internal/board"
+	"nixy/internal/board"
 )
 
 type Board interface {

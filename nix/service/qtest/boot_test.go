@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	nixboot "bvflab/internal/boot"
-	"bvflab/internal/config"
-	"bvflab/internal/console"
-	"bvflab/internal/qemu"
-	"bvflab/internal/target"
+	nixboot "nixy/internal/boot"
+	"nixy/internal/config"
+	"nixy/internal/console"
+	"nixy/internal/qemu"
+	"nixy/internal/target"
 )
 
 // bootroot returns what a test of nixy boot boots: the tarball of the

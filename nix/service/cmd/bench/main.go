@@ -15,7 +15,7 @@ import (
 	"fmt"
 	"os"
 
-	"bvflab/internal/bench"
+	"nixy/internal/bench"
 )
 
 func main() {

@@ -28,10 +28,10 @@ import (
 	"strings"
 	"time"
 
-	"bvflab/internal/boot"
-	"bvflab/internal/expect"
-	"bvflab/internal/serial"
-	"bvflab/internal/sshcmd"
+	"nixy/internal/boot"
+	"nixy/internal/expect"
+	"nixy/internal/serial"
+	"nixy/internal/sshcmd"
 )
 
 // Where et-maxion puts things in the card's DRAM.

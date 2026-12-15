@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"bvflab/internal/executor"
-	"bvflab/internal/github"
+	"nixy/internal/executor"
+	"nixy/internal/github"
 )
 
 // A trace is the record of what the controller does in a scenario, in

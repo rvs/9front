@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"bvflab/internal/executor"
+	"nixy/internal/executor"
 )
 
 // A Case is the fixture of an implementation: the artifacts to test it

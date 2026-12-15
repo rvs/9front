@@ -13,7 +13,7 @@ import (
 	"sync"
 	"syscall"
 
-	"bvflab/internal/rootfs"
+	"nixy/internal/rootfs"
 )
 
 // serveRoot serves a directory over 9P, for the board to mount as its

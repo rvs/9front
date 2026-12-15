@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"time"
 
-	"bvflab/internal/boot"
-	"bvflab/internal/config"
-	"bvflab/internal/etsoc1"
+	"nixy/internal/boot"
+	"nixy/internal/config"
+	"nixy/internal/etsoc1"
 )
 
 var etStyle = Style{

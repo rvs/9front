@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"bvflab/internal/executor"
+	"nixy/internal/executor"
 )
 
 // The fake keeps to the contract it stands in for.

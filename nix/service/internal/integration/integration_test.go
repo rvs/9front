@@ -11,14 +11,14 @@ import (
 	"testing"
 	"time"
 
-	"bvflab/internal/board"
-	"bvflab/internal/boardexec"
-	"bvflab/internal/console"
-	"bvflab/internal/controller"
-	"bvflab/internal/github"
-	"bvflab/internal/githubtest"
-	"bvflab/internal/kernelimg"
-	"bvflab/internal/state"
+	"nixy/internal/board"
+	"nixy/internal/boardexec"
+	"nixy/internal/console"
+	"nixy/internal/controller"
+	"nixy/internal/github"
+	"nixy/internal/githubtest"
+	"nixy/internal/kernelimg"
+	"nixy/internal/state"
 )
 
 func kernelBytes(t *testing.T) []byte {

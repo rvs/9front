@@ -12,12 +12,12 @@ import (
 	"testing"
 	"time"
 
-	"bvflab/internal/board"
-	"bvflab/internal/console"
-	"bvflab/internal/executor"
-	"bvflab/internal/executor/executortest"
-	"bvflab/internal/githubtest"
-	"bvflab/internal/kernelimg"
+	"nixy/internal/board"
+	"nixy/internal/console"
+	"nixy/internal/executor"
+	"nixy/internal/executor/executortest"
+	"nixy/internal/githubtest"
+	"nixy/internal/kernelimg"
 )
 
 var limits = kernelimg.Limits{MaxZip: 1 << 20, MaxTarball: 1 << 20, MaxKernel: 1 << 20, MaxEntries: 100}

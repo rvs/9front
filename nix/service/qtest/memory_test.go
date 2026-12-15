@@ -3,7 +3,7 @@ package qtest
 import (
 	"testing"
 
-	"bvflab/internal/qemu"
+	"nixy/internal/qemu"
 )
 
 // The bank holding the kernel is not the first /memory node: 2 GiB of

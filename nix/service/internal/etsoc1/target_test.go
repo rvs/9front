@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"bvflab/internal/boot"
-	"bvflab/internal/console"
+	"nixy/internal/boot"
+	"nixy/internal/console"
 )
 
 func newTarget(f *fakeCard) *Target {

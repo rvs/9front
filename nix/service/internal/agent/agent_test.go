@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"bvflab/internal/board"
-	"bvflab/internal/console"
+	"nixy/internal/board"
+	"nixy/internal/console"
 )
 
 var t0 = time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"bvflab/internal/board"
+	"nixy/internal/board"
 )
 
 // Duration is a time.Duration written as a Go duration string.

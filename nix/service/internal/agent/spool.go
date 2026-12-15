@@ -15,8 +15,8 @@ import (
 	"syscall"
 	"time"
 
-	"bvflab/internal/board"
-	"bvflab/internal/kernelimg"
+	"nixy/internal/board"
+	"nixy/internal/kernelimg"
 )
 
 const (

@@ -5,9 +5,9 @@ import (
 	"strings"
 	"time"
 
-	"bvflab/internal/bench"
-	"bvflab/internal/expect"
-	"bvflab/internal/kcheck"
+	"nixy/internal/bench"
+	"nixy/internal/expect"
+	"nixy/internal/kcheck"
 )
 
 // A Check is one test on the booted card.  The checks share one boot,

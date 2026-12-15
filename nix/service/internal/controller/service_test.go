@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"bvflab/internal/executor/executortest"
-	"bvflab/internal/github"
-	"bvflab/internal/state"
+	"nixy/internal/executor/executortest"
+	"nixy/internal/github"
+	"nixy/internal/state"
 )
 
 func newService(t *testing.T) (*Service, *fakeGH, *executortest.Fake) {

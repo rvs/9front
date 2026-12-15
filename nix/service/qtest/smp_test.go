@@ -3,8 +3,8 @@ package qtest
 import (
 	"testing"
 
-	"bvflab/internal/kcheck"
-	"bvflab/internal/qemu"
+	"nixy/internal/kcheck"
+	"nixy/internal/qemu"
 )
 
 // /dev/cputype names the port and says how idle harts wait.

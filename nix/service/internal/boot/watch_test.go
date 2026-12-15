@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"bvflab/internal/console"
+	"nixy/internal/console"
 )
 
 // pipe is a console that the test writes to.

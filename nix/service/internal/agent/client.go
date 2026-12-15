@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"time"
 
-	"bvflab/internal/board"
+	"nixy/internal/board"
 )
 
 // Remote runs commands on the agent's host.  All of them are safe to

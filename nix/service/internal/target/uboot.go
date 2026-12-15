@@ -5,15 +5,15 @@ import (
 	"log/slog"
 	"time"
 
-	"bvflab/internal/agent"
-	"bvflab/internal/board"
-	"bvflab/internal/boot"
-	"bvflab/internal/config"
-	"bvflab/internal/kernelimg"
-	"bvflab/internal/power"
-	"bvflab/internal/serial"
-	"bvflab/internal/sshcmd"
-	"bvflab/internal/stage"
+	"nixy/internal/agent"
+	"nixy/internal/board"
+	"nixy/internal/boot"
+	"nixy/internal/config"
+	"nixy/internal/kernelimg"
+	"nixy/internal/power"
+	"nixy/internal/serial"
+	"nixy/internal/sshcmd"
+	"nixy/internal/stage"
 )
 
 var uboot = Style{

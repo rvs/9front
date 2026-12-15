@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"bvflab/internal/boot"
-	"bvflab/internal/config"
-	"bvflab/internal/qemu"
+	"nixy/internal/boot"
+	"nixy/internal/config"
+	"nixy/internal/qemu"
 )
 
 var qemuStyle = Style{

@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"bvflab/internal/githubtest"
+	"nixy/internal/githubtest"
 )
 
 func main() {

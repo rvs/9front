@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"bvflab/internal/console"
+	"nixy/internal/console"
 )
 
 // A Console is what a machine prints.  ReadTimeout reads what is

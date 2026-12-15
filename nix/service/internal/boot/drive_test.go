@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"bvflab/internal/expect"
+	"nixy/internal/expect"
 )
 
 // typist is a machine that Drive can type at: it prints boot when

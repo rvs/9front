@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	"bvflab/internal/expect"
+	"nixy/internal/expect"
 )
 
 // Longline types a 400-byte line and prints its length: the console

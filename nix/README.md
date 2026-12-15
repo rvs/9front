@@ -88,7 +88,7 @@ is nothing to test, the lab says so in a reply.
 
 ## Layout
 
-- `service/`: the Go module `bvflab`, with three programs: `nixy`, the
+- `service/`: the Go module `nixy`, with three programs: `nixy`, the
   lab; `etsoc1`, for the ET-SoC-1 card; and `bench`, for the benchmarks.
   - `nixy serve`: the controller.
   - `nixy plan`: lists what the controller would queue now; changes

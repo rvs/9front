@@ -22,8 +22,8 @@ import (
 	"syscall"
 	"time"
 
-	"bvflab/internal/bench"
-	"bvflab/internal/etsoc1"
+	"nixy/internal/bench"
+	"nixy/internal/etsoc1"
 )
 
 func main() {

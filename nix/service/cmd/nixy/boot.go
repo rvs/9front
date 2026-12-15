@@ -11,10 +11,10 @@ import (
 	"os/signal"
 	"syscall"
 
-	"bvflab/internal/bench"
-	"bvflab/internal/boot"
-	"bvflab/internal/config"
-	"bvflab/internal/target"
+	"nixy/internal/bench"
+	"nixy/internal/boot"
+	"nixy/internal/config"
+	"nixy/internal/target"
 )
 
 // runBoot runs one local kernel on a target, without GitHub.

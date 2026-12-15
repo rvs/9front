@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"bvflab/internal/github"
-	"bvflab/internal/state"
+	"nixy/internal/github"
+	"nixy/internal/state"
 )
 
 type Policy struct {

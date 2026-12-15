@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-const module = "bvflab/"
+const module = "nixy/"
 
 // importsOf are the imports of the Go files of a package of internal/,
 // or of its tests, each with the files that have it.

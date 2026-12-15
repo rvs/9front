@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 
-	"bvflab/internal/executor"
-	"bvflab/internal/github"
-	"bvflab/internal/state"
+	"nixy/internal/executor"
+	"nixy/internal/github"
+	"nixy/internal/state"
 )
 
 // Execute tests j.  It reports whether the test bed is healthy

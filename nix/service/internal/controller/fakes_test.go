@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"bvflab/internal/executor"
-	"bvflab/internal/executor/executortest"
-	"bvflab/internal/github"
-	"bvflab/internal/state"
+	"nixy/internal/executor"
+	"nixy/internal/executor/executortest"
+	"nixy/internal/github"
+	"nixy/internal/state"
 )
 
 // zipBytes is what the fake GitHub serves as the artifact of a run: the

@@ -27,7 +27,7 @@ import (
 	"regexp"
 	"time"
 
-	"bvflab/internal/console"
+	"nixy/internal/console"
 )
 
 // A Job is one boot of one kernel.

@@ -2,9 +2,9 @@ package etsoc1
 
 import (
 	"bufio"
-	"bvflab/internal/bench"
 	"context"
 	"errors"
+	"nixy/internal/bench"
 	"os"
 	"os/exec"
 	"path/filepath"

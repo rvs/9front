@@ -10,9 +10,9 @@ import (
 	"regexp"
 	"time"
 
-	"bvflab/internal/boot"
-	"bvflab/internal/console"
-	"bvflab/internal/serial"
+	"nixy/internal/boot"
+	"nixy/internal/console"
+	"nixy/internal/serial"
 )
 
 // A Target is the card as a boot.Machine.  A job's kernel is booted with

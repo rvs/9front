@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"bvflab/internal/expect"
+	"nixy/internal/expect"
 )
 
 // reader is a console as an io.Reader, which ends when it is stopped.

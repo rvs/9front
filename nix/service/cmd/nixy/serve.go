@@ -11,13 +11,13 @@ import (
 	"syscall"
 	"time"
 
-	"bvflab/internal/boardexec"
-	"bvflab/internal/config"
-	"bvflab/internal/controller"
-	"bvflab/internal/github"
-	"bvflab/internal/kernelimg"
-	"bvflab/internal/state"
-	"bvflab/internal/target"
+	"nixy/internal/boardexec"
+	"nixy/internal/config"
+	"nixy/internal/controller"
+	"nixy/internal/github"
+	"nixy/internal/kernelimg"
+	"nixy/internal/state"
+	"nixy/internal/target"
 )
 
 var limits = kernelimg.Limits{

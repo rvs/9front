@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"bvflab/internal/console"
-	"bvflab/internal/uimage"
+	"nixy/internal/console"
+	"nixy/internal/uimage"
 )
 
 // fakeLab is a board, plug, UART and boot partition.  When powered on

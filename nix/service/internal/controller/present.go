@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"bvflab/internal/executor"
-	"bvflab/internal/github"
+	"nixy/internal/executor"
+	"nixy/internal/github"
 )
 
 // Every word the controller says on GitHub is in this file: the titles

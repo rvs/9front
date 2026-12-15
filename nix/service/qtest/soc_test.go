@@ -3,7 +3,7 @@ package qtest
 import (
 	"testing"
 
-	"bvflab/internal/qemu"
+	"nixy/internal/qemu"
 )
 
 // QEMU virt boots to a shell; the first free 2MiB of RAM, after the

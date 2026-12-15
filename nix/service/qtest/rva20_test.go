@@ -3,7 +3,7 @@ package qtest
 import (
 	"testing"
 
-	"bvflab/internal/qemu"
+	"nixy/internal/qemu"
 )
 
 // 9rva20 on two harts without Sstc, Svpbmt, Zicbom or Zicboz: both come

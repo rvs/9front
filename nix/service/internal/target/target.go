@@ -26,8 +26,8 @@ import (
 	"strings"
 	"syscall"
 
-	"bvflab/internal/boot"
-	"bvflab/internal/config"
+	"nixy/internal/boot"
+	"nixy/internal/config"
 )
 
 // A Style is a way of booting: what it is, and how to make a machine

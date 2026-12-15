@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"bvflab/internal/executor"
+	"nixy/internal/executor"
 )
 
 // A Seen is a call of the fake: what the artifact held when it was made.

@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"bvflab/internal/executor"
-	"bvflab/internal/executor/executortest"
-	"bvflab/internal/github"
-	"bvflab/internal/state"
+	"nixy/internal/executor"
+	"nixy/internal/executor/executortest"
+	"nixy/internal/github"
+	"nixy/internal/state"
 )
 
 // The lifecycle of the controller is told by scenarios, each a short

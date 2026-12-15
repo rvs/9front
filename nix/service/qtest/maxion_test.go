@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"bvflab/internal/kcheck"
-	"bvflab/internal/qemu"
+	"nixy/internal/kcheck"
+	"nixy/internal/qemu"
 )
 
 // maxionargs is the kernel command line of 9maxion on the first hart.

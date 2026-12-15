@@ -23,11 +23,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"bvflab/internal/board"
-	"bvflab/internal/boot"
-	"bvflab/internal/console"
-	"bvflab/internal/executor"
-	"bvflab/internal/kernelimg"
+	"nixy/internal/board"
+	"nixy/internal/boot"
+	"nixy/internal/console"
+	"nixy/internal/executor"
+	"nixy/internal/kernelimg"
 )
 
 // A Board runs a job on the machine: a *board.Board, in the host the

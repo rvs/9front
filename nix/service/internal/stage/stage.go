@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"bvflab/internal/sshcmd"
+	"nixy/internal/sshcmd"
 )
 
 type SSH struct {

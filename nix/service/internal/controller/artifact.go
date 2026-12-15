@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"bvflab/internal/executor"
-	"bvflab/internal/github"
-	"bvflab/internal/state"
+	"nixy/internal/executor"
+	"nixy/internal/github"
+	"nixy/internal/state"
 )
 
 // A missingError is a run with nothing to test, which is no one's

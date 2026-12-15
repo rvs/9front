@@ -16,7 +16,7 @@ import (
 	"strconv"
 	"sync"
 
-	"bvflab/internal/expect"
+	"nixy/internal/expect"
 )
 
 // A Machine is a QEMU RISC-V machine for a kernel test.  A zero field

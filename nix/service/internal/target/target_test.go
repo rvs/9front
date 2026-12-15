@@ -10,11 +10,11 @@ import (
 	"testing"
 	"unsafe"
 
-	"bvflab/internal/agent"
-	"bvflab/internal/board"
-	"bvflab/internal/boot"
-	"bvflab/internal/config"
-	"bvflab/internal/console"
+	"nixy/internal/agent"
+	"nixy/internal/board"
+	"nixy/internal/boot"
+	"nixy/internal/config"
+	"nixy/internal/console"
 )
 
 // load parses a configuration whose state directory is a temporary one;

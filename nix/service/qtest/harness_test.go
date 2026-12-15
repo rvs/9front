@@ -13,8 +13,8 @@ import (
 	"sync"
 	"testing"
 
-	"bvflab/internal/expect"
-	"bvflab/internal/qemu"
+	"nixy/internal/expect"
+	"nixy/internal/qemu"
 )
 
 var (
