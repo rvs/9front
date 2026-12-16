@@ -122,7 +122,8 @@ is nothing to test, the lab says so in a reply.
     (see "QEMU").
   - `nixy boot -target et -set firmware=fw_jump.bin [-check et]
     kernel [check ...]`: boots 9maxion on an ET-SoC-1 card's Maxion
-    cores and runs a profile's checks at its console (see below).
+    cores and runs a profile's checks at its console; `nixy boot
+    -target et -i image.elf` boots an ELF image alone (see below).
   - `nixy boot -target et -bench out.json ...` and `nixy boot
     -userland ... -bench out.json kernel`: benchmarks on the Maxion and
     the BeagleV-Fire;
@@ -389,14 +390,14 @@ It generates the device tree (the GiB at 0x8600000000, or with `-set
 all=true` all 32 GiB but the firmware's; `-set harts=N`, `-bootargs`)
 and compiles it with `dtc`; over ssh to the card's host (`-set
 host=...`) it checks that no SDK workload runs, stages OpenSBI's
-`fw_jump.bin` (`-set firmware=...`, required), the kernel, the tree
-and a zeroed configuration page in a temporary directory, checks their
-sha256 there and runs `et-maxion boot`, which stops the cores, writes
-the images into the card's DRAM and starts them.  A boot fails at once
-if its report has a `TRAP:` line: a hart faulted in the boot stub, before
-the image set its own trap vector, so what it jumped to was not code
-(`mepc` says where).  The console, opened
-exclusively before the boot, gets the checks of a profile (`-check`),
+`fw_jump.bin` (`-set firmware=...`), the kernel, the tree and a zeroed
+configuration page in a temporary directory, checks their sha256 there
+and runs `et-maxion boot`, which stops the cores, writes the images
+into the card's DRAM and starts them.  A boot fails at once if its
+report has a `TRAP:` line: a hart faulted in the boot stub, before the
+image set its own trap vector, so what it jumped to was not code
+(`mepc` says where).  The console, opened exclusively before the boot,
+gets the checks of a profile (`-check`),
 those named after the kernel or all of them.  `basic` is one check,
 `boot`: OpenSBI starts the kernel, bootrc prompts and `!rc` starts the
 shell.  It assumes nothing of the kernel, so any 9front kernel for the
@@ -417,6 +418,15 @@ leaves 9front running).  Logs go to `state_dir/NAME/` (`out`):
 `console.log`, `sp.log`, `et-maxion.log` and the `maxion.dts` booted.
 `-set guard=cmd` runs a local check before touching the card.  The
 built-in target has no lock; a stanza's has one, as for any card.
+
+A kernel that begins with an ELF header is booted alone instead: it is a
+program for the Maxion's M-mode that needs no firmware, such as
+TamaGo's `kotama`, so there is no OpenSBI, tree or command line, only
+the image, at the addresses of its program headers and entered at its
+entry by all four harts (`nixy boot -target et -i kotama-maxion.bin`;
+the `.elf` it was linked to is as good).  Nothing prints bootrc's
+prompt, so without `-i` give a `pass` marker, as in `-set
+'pass=["tamago/riscv64"]'`.  `-check` and `-bench` are for 9front.
 
 The QEMU side of the Maxion is `go test ./qtest -root DIR -run Maxion`.
 

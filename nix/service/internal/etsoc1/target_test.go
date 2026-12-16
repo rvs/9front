@@ -206,6 +206,82 @@ func TestTargetNeedsWhatItBoots(t *testing.T) {
 	}
 }
 
+func TestTargetBootsAnELFImageAlone(t *testing.T) {
+	f := newCardBoot(t, "0", answers, "[MAXION] boot stub, hart 0\r\ntamago/riscv64 (go1.27.4)\r\nGOMAXPROCS=4\r\n> ")
+	tg := newTarget(f)
+	tg.Firmware, tg.DTB = nil, nil
+	img := leadELF(0x800800f000, 0x800800f080, []byte("kotama"), 0x1000)
+	r, err := boot.Run(t.Context(), tg, boot.Job{Nonce: "n", Kernel: img, Pass: pattern1("GOMAXPROCS=4")})
+	if err != nil || r.Verdict != console.Pass || !r.Healthy {
+		t.Fatalf("%v, %+v", err, r.Result)
+	}
+	// the memory image is the one file, loaded where the header says
+	// and entered where it says, with no OpenSBI, tree or clear page
+	flat, err := Flatten(img)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(f.dir, "kernel")); err != nil || string(got) != string(flat.Image) {
+		t.Errorf("kernel: %d bytes, %v", len(got), err)
+	}
+	for _, n := range []string{"fw_jump.bin", "maxion.dtb", "clear-conf.bin"} {
+		if exists(f, n) {
+			t.Errorf("staged %s for an image that runs by itself", n)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(tg.Out, "maxion.dts")); err == nil {
+		t.Error("made a device tree for an image that runs by itself")
+	}
+	if args, _ := os.ReadFile(filepath.Join(f.dir, "args")); string(args) != "kernel@0x800800f000 --entry 0x800800f080 --harts 0xf --settle 2000\n" {
+		t.Errorf("et-maxion %s", args)
+	}
+	if !exists(f, "stopped") {
+		t.Error("the Maxion was not stopped")
+	}
+}
+
+func TestTargetBootsAnELFImageWithNoCommandLine(t *testing.T) {
+	f := newCard(t, "0", answers)
+	tg := newTarget(f)
+	tg.Firmware = nil
+	_, err := boot.Run(t.Context(), tg, boot.Job{Nonce: "n", Kernel: leadELF(0x800800f000, 0x800800f080, []byte("kotama"), 0), BootArgs: "console=0"})
+	if err == nil || !strings.Contains(err.Error(), "no command line") {
+		t.Errorf("err = %v", err)
+	}
+	if exists(f, "booted") || exists(f, "stopped") {
+		t.Error("touched the card")
+	}
+}
+
+func TestTargetRefusesABrokenELFImageBeforeTouchingTheCard(t *testing.T) {
+	f := newCard(t, "0", answers)
+	tg := newTarget(f)
+	x86 := leadELF(0x800800f000, 0x800800f080, []byte("kotama"), 0)
+	x86[18], x86[19] = 0x3e, 0
+	for name, img := range map[string][]byte{"x86": x86, "truncated": leadELF(0x800800f000, 0x800800f080, nil, 0)[:50]} {
+		_, err := boot.Run(t.Context(), tg, boot.Job{Nonce: "n", Kernel: img})
+		if err == nil || !strings.HasPrefix(err.Error(), "etsoc1: ") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+	if exists(f, "booted") || exists(f, "stopped") {
+		t.Error("touched the card")
+	}
+}
+
+func TestTargetRefusesTheELFOf9front(t *testing.T) {
+	f := newCard(t, "0", answers)
+	tg := newTarget(f)
+	// 9maxion.elf: linked and entered at the kernel's address
+	_, err := boot.Run(t.Context(), tg, boot.Job{Nonce: "n", Kernel: leadELF(KernelAddr, KernelAddr, []byte("kernel"), 0x1000)})
+	if err == nil || !strings.Contains(err.Error(), "where 9front's kernel goes: boot the flat 9maxion") {
+		t.Errorf("err = %v", err)
+	}
+	if exists(f, "booted") || exists(f, "stopped") {
+		t.Error("touched the card")
+	}
+}
+
 func TestTargetRecoverStopsTheCores(t *testing.T) {
 	f := newCard(t, "0", answers)
 	tg := newTarget(f)

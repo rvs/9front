@@ -18,11 +18,12 @@ import (
 // A Target is the card as a boot.Machine.  A job's kernel is booted with
 // the target's firmware, on a device tree that the layout makes, by
 // et-maxion on the card's host; the console is the Maxion's UART, here.
-// The card is taken for one boot: it must be free, the console is
-// opened exclusively, and the Maxion is stopped when the boot is over.
+// A kernel that is an ELF image is booted alone instead (Bare).  The
+// card is taken for one boot: it must be free, the console is opened
+// exclusively, and the Maxion is stopped when the boot is over.
 type Target struct {
 	Card
-	Firmware []byte // OpenSBI fw_jump.bin linked at FirmwareAddr
+	Firmware []byte // OpenSBI fw_jump.bin linked at FirmwareAddr; not for an ELF image
 	DTB      []byte // the device tree; made from Layout if empty
 	Layout   Layout // a job's BootArgs replace the layout's
 	// Out is the directory for the logs of a boot: console.log, sp.log,
@@ -50,11 +51,23 @@ const BootTimeout = 2 * time.Minute
 // opened and what the service processor prints is logged, and the images
 // are made.  et-maxion has not run, and the cores are as they were.
 func (t *Target) Prepare(ctx context.Context, job boot.Job) (b *boot.Boot, err error) {
-	if len(t.Firmware) == 0 {
-		return nil, errors.New("etsoc1: the target has no firmware")
-	}
 	if len(job.Kernel) == 0 {
 		return nil, errors.New("etsoc1: no kernel to boot")
+	}
+	var bare *Bare
+	if IsELF(job.Kernel) {
+		if job.BootArgs != "" {
+			return nil, errors.New("etsoc1: an ELF image is booted alone, with no command line")
+		}
+		if bare, err = Flatten(job.Kernel); err != nil {
+			return nil, err
+		}
+		// 9front's own 9maxion.elf, for gdb, would start with no OpenSBI
+		if bare.Base == KernelAddr {
+			return nil, fmt.Errorf("etsoc1: the ELF image is linked at %#x, where 9front's kernel goes: boot the flat 9maxion, not its .elf", KernelAddr)
+		}
+	} else if len(t.Firmware) == 0 {
+		return nil, errors.New("etsoc1: the target has no firmware, which a kernel that is not an ELF image needs")
 	}
 	if err := t.Free(ctx); err != nil {
 		return nil, err
@@ -64,15 +77,19 @@ func (t *Target) Prepare(ctx context.Context, job boot.Job) (b *boot.Boot, err e
 			return nil, err
 		}
 	}
-	im := Images{Firmware: t.Firmware, Kernel: job.Kernel, DTB: t.DTB}
-	if im.DTB == nil {
-		if im.DTB, err = t.tree(ctx, job); err != nil {
+	var st staging
+	if bare != nil {
+		st = bare.staging()
+	} else {
+		im := Images{Firmware: t.Firmware, Kernel: job.Kernel, DTB: t.DTB}
+		if im.DTB == nil {
+			if im.DTB, err = t.tree(ctx, job); err != nil {
+				return nil, err
+			}
+		}
+		if st, err = im.staging(); err != nil {
 			return nil, err
 		}
-	}
-	st, err := im.staging()
-	if err != nil {
-		return nil, err
 	}
 	var undo []func()
 	defer func() {

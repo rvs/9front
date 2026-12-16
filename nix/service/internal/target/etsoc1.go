@@ -24,7 +24,7 @@ type etKeys struct {
 	Busy      []string        `json:"busy" doc:"pgrep -f patterns of the host's processes that mean the card is in use; the SDK's"`
 	Guard     string          `json:"guard" doc:"sh command, run here, that must succeed before the card is used"`
 	Keep      bool            `json:"keep" doc:"leave 9front running after the boot instead of stopping the Maxion's cores"`
-	Firmware  string          `json:"firmware" doc:"OpenSBI's fw_jump.bin; required"`
+	Firmware  string          `json:"firmware" doc:"OpenSBI's fw_jump.bin, for a kernel that is not an ELF image"`
 	DTB       string          `json:"dtb" doc:"the device tree to boot with, instead of the one the layout makes"`
 	All       bool            `json:"all" doc:"give 9front all of the card's DRAM, not the GiB it loads in"`
 	Harts     int             `json:"harts" doc:"how many of the four harts 9front starts"`
@@ -38,7 +38,7 @@ type etKeys struct {
 
 var etStyle = Style{
 	Name:   "etsoc1",
-	Doc:    "an Esperanto ET-SoC-1 card: the firmware and kernel are loaded by et-maxion over ssh, and the Maxion's UART judged",
+	Doc:    "an Esperanto ET-SoC-1 card: the firmware and kernel, or an ELF image alone, are loaded by et-maxion over ssh, and the Maxion's UART judged",
 	Shared: true,
 	Keys: func(what string, params map[string]json.RawMessage) ([]config.Key, error) {
 		var p etKeys
@@ -100,15 +100,14 @@ var etStyle = Style{
 	},
 }
 
-// images reads the card's firmware and device tree, if it is given,
+// images reads the card's firmware and device tree, if they are given,
 // when the target is opened: it is found, and its checks listed,
 // without them.
 func images(what, firmware, dtb string) (fw, tree []byte, err error) {
-	if firmware == "" {
-		return nil, nil, fmt.Errorf("%s: firmware is required: -set firmware=fw_jump.bin gives it", what)
-	}
-	if fw, err = os.ReadFile(firmware); err != nil {
-		return nil, nil, fmt.Errorf("%s: firmware: %w", what, err)
+	if firmware != "" {
+		if fw, err = os.ReadFile(firmware); err != nil {
+			return nil, nil, fmt.Errorf("%s: firmware: %w", what, err)
+		}
 	}
 	if dtb != "" {
 		if tree, err = os.ReadFile(dtb); err != nil {

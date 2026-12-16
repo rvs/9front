@@ -2,6 +2,9 @@ package main
 
 import (
 	"bufio"
+	"bytes"
+	"debug/elf"
+	"encoding/binary"
 	"io"
 	"os"
 	"path/filepath"
@@ -48,7 +51,7 @@ func fakeCard(t *testing.T) (dir, console string) {
 	}
 	files := map[string]string{
 		"ssh":       "#!/bin/sh\neval \"cmd=\\${$#}\"\nexec sh -c \"$cmd\"\n",
-		"et-maxion": "#!/bin/sh\ncase $1 in\nboot)\n\techo 'started entry=0x8004200000'\n\techo 'status=0 latency=1 us'\n\ttouch " + dir + "/booted ;;\nesac\n",
+		"et-maxion": "#!/bin/sh\ncase $1 in\nboot)\n\techo \"$*\" >" + dir + "/args\n\techo 'started entry=0x8004200000'\n\techo 'status=0 latency=1 us'\n\ttouch " + dir + "/booted ;;\nesac\n",
 		"fw":        "FW",
 		"dtb":       "DTB",
 	}
@@ -100,6 +103,44 @@ func TestBootRunsTheChecksOfTheConfiguredCard(t *testing.T) {
 		if !strings.Contains(string(b), "bootargs is") || !strings.Contains(string(b), "[check boot: PASS]") {
 			t.Errorf("%s: %q", f, b)
 		}
+	}
+}
+
+// elfImage is a program for the Maxion, as TamaGo builds one: the
+// memory from base on, whose ELF header is the start of its one segment.
+func elfImage(base, entry uint64) []byte {
+	h := elf.Header64{Type: uint16(elf.ET_EXEC), Machine: uint16(elf.EM_RISCV), Version: 1, Entry: entry,
+		Phoff: 64, Ehsize: 64, Phentsize: 56, Phnum: 1}
+	copy(h.Ident[:], elf.ELFMAG)
+	h.Ident[elf.EI_CLASS], h.Ident[elf.EI_DATA], h.Ident[elf.EI_VERSION] = byte(elf.ELFCLASS64), byte(elf.ELFDATA2LSB), byte(elf.EV_CURRENT)
+	img := make([]byte, 4096)
+	var b bytes.Buffer
+	binary.Write(&b, binary.LittleEndian, h)
+	binary.Write(&b, binary.LittleEndian, elf.Prog64{Type: uint32(elf.PT_LOAD), Flags: uint32(elf.PF_R | elf.PF_X),
+		Vaddr: base, Paddr: base, Filesz: uint64(len(img)), Memsz: uint64(len(img)), Align: 0x1000})
+	copy(img, b.Bytes())
+	return img
+}
+
+func TestBootRunsAnELFImageOnACardWithNoFirmware(t *testing.T) {
+	dir, console := fakeCard(t)
+	cfg := filepath.Join(dir, "labs.json")
+	if err := os.WriteFile(cfg, []byte(`{"target": "et", "targets": {"et": {"style": "etsoc1", "host": "root@card", "console": "`+console+`", "lock": ""}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	kernel := filepath.Join(dir, "kotama.bin")
+	if err := os.WriteFile(kernel, elfImage(0x800800f000, 0x800800f9b0), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := runBoot([]string{"-config", cfg, "-set", "ssh=" + filepath.Join(dir, "ssh"),
+		"-set", `busy=["no-workload-` + strconv.Itoa(os.Getpid()) + `"]`, "-set", "type_delay=1us",
+		"-set", "timeout=10s", "-set", "out=" + filepath.Join(dir, "out"), kernel})
+	if err != nil {
+		t.Fatal(err)
+	}
+	args, _ := os.ReadFile(filepath.Join(dir, "args"))
+	if want := "boot kernel@0x800800f000 --entry 0x800800f9b0 --harts 0xf --settle 2000\n"; string(args) != want {
+		t.Errorf("et-maxion %q, want %q", args, want)
 	}
 }
 

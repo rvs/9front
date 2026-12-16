@@ -9,7 +9,8 @@
 // and typed at over ssh (serial.Dial).  A boot stages OpenSBI's fw_jump,
 // the kernel, a device tree and a cleared configuration page on the
 // host over ssh, checks them there, boots them, and drives the console
-// while 9front runs from its RAM disk.
+// while 9front runs from its RAM disk.  A program that needs no
+// firmware, an ELF image, is booted by itself instead (Bare).
 //
 // A Target is the card as a boot.Machine, the style of boot of a card
 // that a host loads: nixy boot judges the console by its markers, or

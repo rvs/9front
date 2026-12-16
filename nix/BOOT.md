@@ -12,6 +12,7 @@ parameters of one machine; `nixy boot` boots any target by name:
     nixy boot -target vm kernel
     nixy boot -target et -bootargs 'console=0 user=glenda' kernel
     nixy boot -target et -set firmware=fw_jump.bin -check et kernel
+    nixy boot -target et -i kotama-maxion.bin    # an ELF image, alone
     nixy boot kernel                # the configuration's target
 
 ## The life of a boot
@@ -145,13 +146,30 @@ cpu server that waits for its root on the host's port 17019),
 go), `boot_args` (the whole command line, replacing the one that the
 other keys make), `pass`, `fail`, `timeout` (3m), `linger` (1s).
 
-`etsoc1`: `host`, `console` and `firmware` (required: the card's host,
-the Maxion's UART, OpenSBI's `fw_jump.bin`, which is read when the
-target is opened, not when it is found), `ssh`, `sp`, `baud`,
-`type_delay` (30ms), `busy`, `guard`, `keep`, `dtb` (a device tree to
-boot with, instead of the one made from the layout), `all`, `harts`,
-`boot_args`, `out` (the logs and the device tree of the last boot;
-`state_dir/NAME`), `pass`, `fail`, `timeout` (2m), `linger`.
+`etsoc1`: `host` and `console` (required: the card's host and the
+Maxion's UART), `firmware` (OpenSBI's `fw_jump.bin`, for a kernel that
+is not an ELF image; it is read when the target is opened, not when it
+is found), `ssh`, `sp`, `baud`, `type_delay` (30ms), `busy`, `guard`,
+`keep`, `dtb` (a device tree to boot with, instead of the one made from
+the layout), `all`, `harts`, `boot_args`, `out` (the logs and the
+device tree of the last boot; `state_dir/NAME`), `pass`, `fail`,
+`timeout` (2m), `linger`.
+
+A kernel that begins with an ELF header is not 9front's, which begins
+with the code that OpenSBI jumps to, but a program that runs on the
+Maxion's cores in M-mode with no firmware, such as TamaGo's `kotama`.
+It is booted alone: no OpenSBI (`firmware` is not used), no device tree
+and no command line, so `-bootargs` is refused.  nixy lays the segments
+of the ELF out at their physical addresses (an image that is laid out
+so already is its own) and runs `et-maxion boot kernel@BASE --entry
+ENTRY --harts 0xf`, so that all four harts start at the entry of the
+ELF.  Nothing prints bootrc's prompt, so a job passes by the `pass` of
+the stanza or of `-set`, or the console is taken with `-i`; a `panic: `
+still fails.  `-check` and `-bench` are 9front's.  An ELF that is linked
+where 9front's kernel goes, 0x8600200000, such as its `9maxion.elf`
+(which is for gdb and kexec), is refused: boot the flat `9maxion`.  A
+card that boots both can have two stanzas, which share a `lock`, to
+give each its own `pass`.
 
 A serial port, the `uboot` board's `serial` and the card's `console`
 and `sp`, is a path on this machine or, as in scp, `HOST:PATH`: the
@@ -208,7 +226,7 @@ if it is not (`-set smp=2 -set mem=1G -set pass='["ok"]'`).
 
 | flag        | `uboot`      | `agent`                 | `qemu` | `etsoc1` |
 |-------------|--------------|-------------------------|--------|----------|
-| `-bootargs` | yes          | no (the agent's config) | yes    | yes, unless `dtb` is given |
+| `-bootargs` | yes          | no (the agent's config) | yes    | yes, unless `dtb` is given or the kernel is an ELF image |
 | `-userland` | no           | yes                     | yes    | no       |
 | `-bench`    | no           | yes, with `-userland`   | no     | yes, at the console |
 | `-check`    | no           | no                      | no     | yes: `basic`, `et` |

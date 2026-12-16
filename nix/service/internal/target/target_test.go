@@ -190,7 +190,6 @@ func TestETSoC1Stanza(t *testing.T) {
 	}
 	// the images are read when the card is opened
 	for _, tc := range []struct{ stanza, want string }{
-		{card, "firmware is required"},
 		{card + `,"firmware":"` + dir + `/nonesuch"`, "firmware"},
 		{card + `,"firmware":"` + fw + `","dtb":"` + dir + `/nonesuch"`, "dtb"},
 	} {
@@ -216,8 +215,14 @@ func TestETSoC1Checks(t *testing.T) {
 	if tg.Style != "etsoc1" || !tg.Typed || tg.Bench == nil {
 		t.Errorf("target %+v", tg)
 	}
-	if _, _, err := tg.Open(false); err == nil || !strings.Contains(err.Error(), "firmware is required") {
-		t.Errorf("open without firmware: %v", err)
+	// without firmware it boots an ELF image, and refuses anything else
+	runner, closeIt, err := tg.Open(false)
+	if err != nil {
+		t.Fatalf("open without firmware: %v", err)
+	}
+	defer closeIt()
+	if _, err := runner.Run(t.Context(), boot.Job{Nonce: "n", Kernel: []byte("not an ELF image")}); err == nil || !strings.Contains(err.Error(), "no firmware") {
+		t.Errorf("run of a kernel without firmware: %v", err)
 	}
 	basic, err := tg.Checks("")
 	if err != nil || len(basic) != 1 || basic[0].Name != "boot" {
