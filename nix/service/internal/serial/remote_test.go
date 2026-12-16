@@ -116,6 +116,22 @@ func TestRemoteMissingPort(t *testing.T) {
 	t.Log(err)
 }
 
+func TestRemoteRefusesAFile(t *testing.T) {
+	f := filepath.Join(t.TempDir(), "ttyUSB3")
+	if err := os.WriteFile(f, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(t.TempDir(), "ttyUSB9")
+	for _, name := range []string{f, missing} {
+		if _, err := Dial("card:"+name, 115200, true, fakeSSH(t)); err == nil || !strings.Contains(err.Error(), "not a serial port") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+	if _, err := os.Stat(missing); err == nil {
+		t.Errorf("%s was made", missing)
+	}
+}
+
 func TestRemoteCloseEndsTheHostSide(t *testing.T) {
 	_, slave := openPTY(t)
 	ssh := fakeSSH(t)

@@ -57,12 +57,14 @@ var ReadyTimeout = 30 * time.Second
 
 const ready = "nixy-serial-ready\n"
 
-// The remote end, for the host's sh: open the port, keep it to
+// The remote end, for the host's sh: open the port, which must be a
+// device, since <> would make a missing one a file, keep it to
 // ourselves if flock(1) is there, set it raw at the rate, drop what
 // it had buffered, say so and copy both ways until our ssh's
 // standard input closes, which is how Close ends it.  A read-only
 // port's input is thrown away.
 const remoteScript = `d=%s
+[ -c "$d" ] || { echo "$d: not a serial port" >&2; exit 1; }
 exec 3%s"$d" || exit 1
 if %s command -v flock >/dev/null; then flock -n 3 || { echo "$d: in use" >&2; exit 1; }; fi
 stty %d raw -echo -echonl -iexten -crtscts clocal cs8 -cstopb -parenb <&3 || exit 1
