@@ -47,6 +47,7 @@ boot)
 	echo "stopped (rm_max_warm=0x1), staging 4 image(s)"
 	echo "started entry=0x8004200000 dtb=0x860f000000 harts=0xf flags=0x0, settled 2000 ms"
 	echo "status=$NIXY_FAKE_STATUS latency=801568 us"
+	[ -z "$NIXY_FAKE_TRAP" ] || echo "TRAP:   count=2 hart=1 mcause=0x2 mepc=0x8004200000 mtval=0x0"
 	touch "$NIXY_FAKE_DIR/booted"
 	;;
 stop)

@@ -392,7 +392,10 @@ host=...`) it checks that no SDK workload runs, stages OpenSBI's
 `fw_jump.bin` (`-set firmware=...`, required), the kernel, the tree
 and a zeroed configuration page in a temporary directory, checks their
 sha256 there and runs `et-maxion boot`, which stops the cores, writes
-the images into the card's DRAM and starts them.  The console, opened
+the images into the card's DRAM and starts them.  A boot fails at once
+if its report has a `TRAP:` line: a hart faulted in the boot stub, before
+the image set its own trap vector, so what it jumped to was not code
+(`mepc` says where).  The console, opened
 exclusively before the boot, gets the checks of a profile (`-check`),
 those named after the kernel or all of them.  `basic` is one check,
 `boot`: OpenSBI starts the kernel, bootrc prompts and `!rc` starts the

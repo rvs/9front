@@ -99,6 +99,34 @@ func TestTargetThatCannotStartTheCoresIsAnError(t *testing.T) {
 	}
 }
 
+func TestTargetThatTrappedInTheBootStubIsAnError(t *testing.T) {
+	f := newCard(t, "0", answers)
+	t.Setenv("NIXY_FAKE_TRAP", "1")
+	t0 := time.Now()
+	_, err := boot.Run(t.Context(), newTarget(f), boot.Job{Nonce: "n", Kernel: images.Kernel})
+	if err == nil || !strings.Contains(err.Error(), "trapped in the boot stub: count=2 hart=1 mcause=0x2 mepc=0x8004200000") {
+		t.Fatalf("err = %v", err)
+	}
+	if time.Since(t0) > 10*time.Second {
+		t.Errorf("took %v", time.Since(t0))
+	}
+}
+
+func TestCheckStarted(t *testing.T) {
+	const started = "started entry=0x8004200000 dtb=0x860f000000 harts=0xf flags=0x0, settled 2000 ms\n"
+	for _, tc := range []struct{ out, want string }{
+		{started + "status=0 latency=1 us\nparams: entry=0x8004200000\nnext:   marker=0x7a6d0010\n", ""},
+		{"stopped\net-maxion: no response from the SP\n", "did not start the cores: et-maxion: no response"},
+		{started + "status=5 latency=1 us\n", "et-maxion: status=5"},
+		{started + "status=0 latency=1 us\nTRAP:   count=1 hart=0 mcause=0x5 mepc=0x8004200010 mtval=0x0\n", "trapped in the boot stub: count=1 hart=0 mcause=0x5"},
+	} {
+		err := checkStarted(tc.out)
+		if (tc.want == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), tc.want)) {
+			t.Errorf("%q: %v, want %q", tc.out, err, tc.want)
+		}
+	}
+}
+
 func TestTargetKeepLeavesTheMaxionRunning(t *testing.T) {
 	f := newCard(t, "0", answers)
 	tg := newTarget(f)

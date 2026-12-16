@@ -179,14 +179,19 @@ func (c *Card) boot(ctx context.Context, im Images, log io.Writer) error {
 }
 
 // checkStarted reads et-maxion's report: the cores must have started
-// and the boot stub must have jumped on every hart.
+// and no hart may have trapped in the boot stub.  The stub prints and
+// parks a hart that does, and the next stage has not yet set its own
+// trap vector by then, so what it was given to run is not code.
 func checkStarted(out string) error {
 	if !strings.Contains(out, "started entry=") {
 		return fmt.Errorf("etsoc1: et-maxion did not start the cores: %s", lastLine(out))
 	}
 	for _, l := range strings.Split(out, "\n") {
-		if strings.HasPrefix(l, "status=") && !strings.HasPrefix(l, "status=0 ") {
+		switch {
+		case strings.HasPrefix(l, "status=") && !strings.HasPrefix(l, "status=0 "):
 			return fmt.Errorf("etsoc1: et-maxion: %s", strings.TrimSpace(l))
+		case strings.HasPrefix(l, "TRAP:"):
+			return fmt.Errorf("etsoc1: a hart trapped in the boot stub: %s", strings.TrimSpace(strings.TrimPrefix(l, "TRAP:")))
 		}
 	}
 	return nil
