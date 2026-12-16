@@ -92,8 +92,9 @@ is nothing to test, the lab says so in a reply.
   lab, and `bench`, for the benchmarks.
   `.github/workflows/nixy.yml` vets and tests the module on each push
   and builds the two for Linux and macOS, amd64 and arm64: the
-  artifacts `nixy-OS-ARCH-SHA` of the run, a tarball each.  The serial
-  ports and the 9P server have code for Linux and macOS only.
+  artifacts `nixy-OS-ARCH-SHA.zip` of the run, each a directory
+  `nixy-OS-ARCH` of the two.  The serial ports and the 9P server have
+  code for Linux and macOS only.
   - `nixy serve`: the controller.
   - `nixy plan`: lists what the controller would queue now; changes
     nothing.
