@@ -70,6 +70,10 @@ func (t *Target) Prepare(ctx context.Context, job boot.Job) (b *boot.Boot, err e
 			return nil, err
 		}
 	}
+	st, err := im.staging()
+	if err != nil {
+		return nil, err
+	}
 	var undo []func()
 	defer func() {
 		if err != nil {
@@ -127,7 +131,7 @@ func (t *Target) Prepare(ctx context.Context, job boot.Job) (b *boot.Boot, err e
 	return &boot.Boot{
 		Console: con,
 		Input:   slowWriter{con, t.TypeDelay},
-		Start:   func(ctx context.Context) error { return t.boot(ctx, im, elog) },
+		Start:   func(ctx context.Context) error { return t.boot(ctx, st, elog) },
 		Stop: func(ctx context.Context) (bool, string, error) {
 			if t.Keep {
 				return true, "", nil

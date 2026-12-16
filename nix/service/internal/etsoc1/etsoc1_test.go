@@ -329,11 +329,14 @@ func TestLayouts(t *testing.T) {
 
 func TestCorruptStagingIsNotBooted(t *testing.T) {
 	f := newCard(t, "0", answers)
-	files := map[string][]byte{"fw_jump.bin": []byte("a"), "kernel": []byte("b"), "maxion.dtb": []byte("c"), "clear-conf.bin": []byte("d")}
-	script := bootScript(images, files)
-	files["kernel"] = []byte("B")
+	st, err := Images{Firmware: []byte("a"), Kernel: []byte("b"), DTB: []byte("c")}.staging()
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := bootScript(st)
+	st.files["kernel"] = []byte("B")
 	cmd := exec.Command("sh", "-c", script)
-	cmd.Stdin = strings.NewReader(string(archive(files)))
+	cmd.Stdin = strings.NewReader(string(archive(st)))
 	out, err := cmd.CombinedOutput()
 	if err == nil || !strings.Contains(string(out), "kernel: FAILED") {
 		t.Fatalf("%v: %s", err, out)

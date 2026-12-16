@@ -74,11 +74,40 @@ type Card struct {
 var DefaultBusy = []string{"campaign", "et-kernel-run", "et-pvt-top", "et-sdk-test", "dev_mngt_service",
 	"gtest", "burn", "st_launch", "it_test", "ut_test"}
 
-// Images are what a boot loads.
+// Images are what a boot of 9front loads.
 type Images struct {
 	Firmware []byte // OpenSBI fw_jump.bin linked at FirmwareAddr
 	Kernel   []byte // 9maxion
 	DTB      []byte
+}
+
+// A staging is what a boot puts on the card's host for et-maxion: the
+// files, in the order that their sums are checked, and the arguments of
+// et-maxion boot, which say where in the card they go and where they
+// start.
+type staging struct {
+	names []string
+	files map[string][]byte
+	args  string
+}
+
+// staging is the files of a boot of 9front: OpenSBI, which starts, the
+// kernel, the tree and a cleared configuration page.
+func (im Images) staging() (staging, error) {
+	if len(im.Firmware) == 0 || len(im.Kernel) == 0 || len(im.DTB) == 0 {
+		return staging{}, fmt.Errorf("etsoc1: no firmware, kernel or device tree")
+	}
+	return staging{
+		names: []string{"fw_jump.bin", "kernel", "maxion.dtb", "clear-conf.bin"},
+		files: map[string][]byte{
+			"fw_jump.bin":    im.Firmware,
+			"kernel":         im.Kernel,
+			"maxion.dtb":     im.DTB,
+			"clear-conf.bin": make([]byte, ClearConfSize),
+		},
+		args: fmt.Sprintf("fw_jump.bin@%#x kernel@%#x maxion.dtb@%#x clear-conf.bin@%#x --dtb %#x --harts 0xf --settle 2000",
+			FirmwareAddr, KernelAddr, DTBAddr, ClearConfAddr, DTBAddr),
+	}, nil
 }
 
 func (c *Card) ssh(timeout time.Duration) *sshcmd.Client {
@@ -125,12 +154,12 @@ func firstLine(s string) string {
 	return l
 }
 
-// bootScript stages the images from the tar on its input in a fresh
+// bootScript stages the files from the tar on its input in a fresh
 // directory, checks them and boots them; the directory goes in the end.
-func bootScript(im Images, files map[string][]byte) string {
+func bootScript(st staging) string {
 	var sums strings.Builder
-	for _, n := range []string{"fw_jump.bin", "kernel", "maxion.dtb", "clear-conf.bin"} {
-		fmt.Fprintf(&sums, "%x  %s\n", sha256.Sum256(files[n]), n)
+	for _, n := range st.names {
+		fmt.Fprintf(&sums, "%x  %s\n", sha256.Sum256(st.files[n]), n)
 	}
 	return fmt.Sprintf(`set -e
 d=$(mktemp -d /tmp/nixy-maxion.XXXXXX)
@@ -139,37 +168,28 @@ tar -xf - -C "$d"
 cd "$d"
 sha256sum -c --quiet <<'EOF'
 %sEOF
-et-maxion boot fw_jump.bin@%#x kernel@%#x maxion.dtb@%#x clear-conf.bin@%#x --dtb %#x --harts 0xf --settle 2000
-`, sums.String(), FirmwareAddr, KernelAddr, DTBAddr, ClearConfAddr, DTBAddr)
+et-maxion boot %s
+`, sums.String(), st.args)
 }
 
-func archive(files map[string][]byte) []byte {
+func archive(st staging) []byte {
 	var b bytes.Buffer
 	tw := tar.NewWriter(&b)
-	for _, n := range []string{"fw_jump.bin", "kernel", "maxion.dtb", "clear-conf.bin"} {
-		tw.WriteHeader(&tar.Header{Name: n, Mode: 0o644, Size: int64(len(files[n])), ModTime: time.Unix(0, 0)})
-		tw.Write(files[n])
+	for _, n := range st.names {
+		tw.WriteHeader(&tar.Header{Name: n, Mode: 0o644, Size: int64(len(st.files[n])), ModTime: time.Unix(0, 0)})
+		tw.Write(st.files[n])
 	}
 	tw.Close()
 	return b.Bytes()
 }
 
-// boot stages and starts the images; et-maxion's report goes to log.
-func (c *Card) boot(ctx context.Context, im Images, log io.Writer) error {
-	if len(im.Firmware) == 0 || len(im.Kernel) == 0 || len(im.DTB) == 0 {
-		return fmt.Errorf("etsoc1: no firmware, kernel or device tree")
-	}
-	files := map[string][]byte{
-		"fw_jump.bin":    im.Firmware,
-		"kernel":         im.Kernel,
-		"maxion.dtb":     im.DTB,
-		"clear-conf.bin": make([]byte, ClearConfSize),
-	}
+// boot stages and starts the files; et-maxion's report goes to log.
+func (c *Card) boot(ctx context.Context, st staging, log io.Writer) error {
 	// et-maxion stops, writes and starts in one go, so it is safe to
 	// run again if ssh could not connect.
 	cl := c.ssh(2 * time.Minute)
 	cl.Retries, cl.RetryDelay = 2, 5*time.Second
-	out, err := cl.RunRetry(ctx, archive(files), bootScript(im, files))
+	out, err := cl.RunRetry(ctx, archive(st), bootScript(st))
 	log.Write(out)
 	if err != nil {
 		fmt.Fprintf(log, "%v\n", err)
