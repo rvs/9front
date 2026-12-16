@@ -153,6 +153,18 @@ boot with, instead of the one made from the layout), `all`, `harts`,
 `boot_args`, `out` (the logs and the device tree of the last boot;
 `state_dir/NAME`), `pass`, `fail`, `timeout` (2m), `linger`.
 
+A serial port, the `uboot` board's `serial` and the card's `console`
+and `sp`, is a path on this machine or, as in scp, `HOST:PATH`: the
+port `PATH` on the ssh destination `HOST`, such as
+`root@card-host:/dev/ttyUSB3`, so that a laptop can drive a card whose
+UARTs are plugged into its host.  nixy runs `sh` there with ssh (the
+`ssh` program of a card, without a terminal, with the user's ssh
+configuration), which opens the port, takes a `flock` on it if it is
+typed at, sets it raw at `baud` with `stty`, drops what it had buffered
+and copies it both ways until nixy closes it.  The host needs `sh`,
+`stty` and `cat`, and `flock` and `timeout` to keep the port to itself
+and to drop stale input.
+
 `nixy boot -target NAME -set help` lists a target's keys, with their
 values and what they are for.
 

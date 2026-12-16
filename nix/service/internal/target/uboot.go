@@ -45,11 +45,7 @@ func Lab(cfg *config.Config, name string) (*config.Lab, string, error) {
 // Board is the board that lab describes, with its serial port open:
 // read-only, or for typing at too if typed.
 func Board(lab *config.Lab, typed bool) (*board.Board, func(), error) {
-	open := serial.Open
-	if typed {
-		open = serial.OpenConsole
-	}
-	port, err := open(lab.Serial, lab.Baud)
+	port, err := serial.Dial(lab.Serial, lab.Baud, typed, "")
 	if err != nil {
 		return nil, nil, err
 	}

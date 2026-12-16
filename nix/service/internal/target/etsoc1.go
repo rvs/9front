@@ -16,8 +16,8 @@ import (
 type etKeys struct {
 	Host      string          `json:"host" doc:"ssh destination of the card's host; required"`
 	SSH       string          `json:"ssh" doc:"the ssh program; ssh"`
-	Console   string          `json:"console" doc:"the Maxion's UART, on the host; required"`
-	SP        string          `json:"sp" doc:"the service processor's UART, logged if given"`
+	Console   string          `json:"console" doc:"the Maxion's UART: a path here, or HOST:PATH on HOST over ssh; required"`
+	SP        string          `json:"sp" doc:"the service processor's UART, a path or HOST:PATH, logged if given"`
 	Baud      int             `json:"baud" doc:"the UARTs' rate; 115200"`
 	TypeDelay config.Duration `json:"type_delay" doc:"pause after each byte typed at the polled console; 30ms"`
 	Busy      []string        `json:"busy" doc:"pgrep -f patterns of the host's processes that mean the card is in use; the SDK's"`

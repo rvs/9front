@@ -14,7 +14,7 @@ import (
 // describes: where it is, how it is powered and reached, and what it is
 // given.
 type Lab struct {
-	Serial       string   `json:"serial" doc:"the board's serial console, a tty; required"`
+	Serial       string   `json:"serial" doc:"the board's serial console, a tty here or HOST:PATH on HOST over ssh; required"`
 	Baud         int      `json:"baud" doc:"the serial console's rate"`
 	BoardHost    string   `json:"board_host" doc:"ssh destination of the board's staging account, in its Linux; required"`
 	SSHKey       string   `json:"ssh_key" doc:"ssh key file for board_host"`

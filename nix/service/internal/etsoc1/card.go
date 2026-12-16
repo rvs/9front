@@ -5,7 +5,8 @@
 // cores, writes images into the card's DRAM through BAR0 and starts
 // them.  Its UARTs come out of an FT4232H, on this machine or another
 // one: the Maxion's console, which the tests type at, and the service
-// processor's, which is only logged.  A boot stages OpenSBI's fw_jump,
+// processor's, which is only logged; one on another machine is read
+// and typed at over ssh (serial.Dial).  A boot stages OpenSBI's fw_jump,
 // the kernel, a device tree and a cleared configuration page on the
 // host over ssh, checks them there, boots them, and drives the console
 // while 9front runs from its RAM disk.
@@ -46,7 +47,7 @@ const (
 type Card struct {
 	Host    string // ssh destination of the card's host, e.g. root@card-host
 	SSH     string // ssh program; ssh if empty
-	Console string // the Maxion's UART, e.g. /dev/ttyUSB3
+	Console string // the Maxion's UART, e.g. /dev/ttyUSB3, or HOST:PATH (serial.Dial)
 	SP      string // the service processor's UART, logged if set
 	Baud    int    // 115200 if zero
 	// TypeDelay is the pause after each byte typed: the polled
@@ -227,8 +228,8 @@ func (c *Card) Run(ctx context.Context, im Images, checks []boot.Check, out stri
 }
 
 // logPort copies a read-only UART to a file until stop.
-func logPort(path string, baud int, file string) (stop func(), err error) {
-	p, err := serial.Open(path, baud)
+func logPort(path string, baud int, ssh, file string) (stop func(), err error) {
+	p, err := serial.Dial(path, baud, false, ssh)
 	if err != nil {
 		return nil, err
 	}

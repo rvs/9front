@@ -82,13 +82,13 @@ func (t *Target) Prepare(ctx context.Context, job boot.Job) (b *boot.Boot, err e
 	if baud == 0 {
 		baud = 115200
 	}
-	con, err := serial.OpenConsole(t.Console, baud)
+	con, err := serial.Dial(t.Console, baud, true, t.SSH)
 	if err != nil {
 		return nil, err
 	}
 	undo = append(undo, func() { con.Close() })
 	if t.SP != "" && t.Out != "" {
-		stop, err := logPort(t.SP, baud, filepath.Join(t.Out, "sp.log"))
+		stop, err := logPort(t.SP, baud, t.SSH, filepath.Join(t.Out, "sp.log"))
 		if err != nil {
 			return nil, err
 		}
