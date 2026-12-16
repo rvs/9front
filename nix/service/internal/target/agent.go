@@ -10,7 +10,6 @@ import (
 	"nixy/internal/agent"
 	"nixy/internal/boot"
 	"nixy/internal/config"
-	"nixy/internal/kernelimg"
 	"nixy/internal/sshcmd"
 )
 
@@ -55,7 +54,7 @@ var agentStyle = Style{
 		case p.Timeout.D() < time.Minute:
 			return nil, fmt.Errorf("%s: timeout %v is too short", what, p.Timeout.D())
 		}
-		t := &Target{Userland: true, Script: true, Check: kernelimg.Validate}
+		t := &Target{Userland: true, Script: true, Check: validate}
 		t.open = func(bool) (boot.Runner, func(), error) { return dial(p, t.log), nil, nil }
 		return t, nil
 	},

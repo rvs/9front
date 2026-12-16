@@ -155,7 +155,14 @@ func runBoot(args []string) error {
 		}
 	}
 	if kern != nil && t.Check != nil {
-		if err := t.Check(kern); err != nil {
+		use := target.Judged
+		switch {
+		case *attach:
+			use = target.Attended
+		case checks != nil || atConsole:
+			use = target.Checked
+		}
+		if err := t.Check(kern, use); err != nil {
 			return err
 		}
 	}

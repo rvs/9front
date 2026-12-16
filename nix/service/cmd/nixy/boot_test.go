@@ -132,14 +132,34 @@ func TestBootRunsAnELFImageOnACardWithNoFirmware(t *testing.T) {
 	if err := os.WriteFile(kernel, elfImage(0x800800f000, 0x800800f9b0), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	err := runBoot([]string{"-config", cfg, "-set", "ssh=" + filepath.Join(dir, "ssh"),
+	common := []string{"-config", cfg, "-set", "ssh=" + filepath.Join(dir, "ssh"),
 		"-set", `busy=["no-workload-` + strconv.Itoa(os.Getpid()) + `"]`, "-set", "type_delay=1us",
-		"-set", "timeout=10s", "-set", "out=" + filepath.Join(dir, "out"), kernel})
-	if err != nil {
+		"-set", "timeout=10s", "-set", "out=" + filepath.Join(dir, "out")}
+	run := func(more ...string) error {
+		return runBoot(append(append(append([]string{}, common...), more...), kernel))
+	}
+	// refused before the card is touched
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{nil, "pass marker"},
+		{[]string{"-check", "basic"}, "-check and -bench are for 9front"},
+		{[]string{"-set", `pass=["OpenSBI"]`, "-set", "dtb=" + filepath.Join(dir, "dtb")}, "dtb cannot be set"},
+		{[]string{"-set", `pass=["OpenSBI"]`, "-set", "all=true", "-set", "boot_args=x"}, "all, boot_args cannot be set"},
+	} {
+		if err := run(tc.args...); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%v: err = %v, want %q", tc.args, err, tc.want)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "booted")); err == nil {
+		t.Fatal("booted the card")
+	}
+	if err := run("-set", `pass=["OpenSBI"]`, "-set", "harts=2"); err != nil {
 		t.Fatal(err)
 	}
 	args, _ := os.ReadFile(filepath.Join(dir, "args"))
-	if want := "boot kernel@0x800800f000 --entry 0x800800f9b0 --harts 0xf --settle 2000\n"; string(args) != want {
+	if want := "boot kernel@0x800800f000 --entry 0x800800f9b0 --harts 0x3 --settle 2000\n"; string(args) != want {
 		t.Errorf("et-maxion %q, want %q", args, want)
 	}
 }

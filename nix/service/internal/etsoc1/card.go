@@ -65,7 +65,7 @@ type Card struct {
 	Timeout time.Duration
 	// Log, if not nil, gets the console's output too.
 	Log io.Writer
-	// Keep leaves 9front running after the tests instead of stopping
+	// Keep leaves the kernel running after the tests instead of stopping
 	// the Maxion cores.
 	Keep bool
 }

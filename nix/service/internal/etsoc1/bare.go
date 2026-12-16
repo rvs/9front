@@ -21,6 +21,14 @@ type Bare struct {
 // MaxBare is the size of the largest image that a boot stages.
 const MaxBare = 1 << 30
 
+// Where an image alone may go: the card's 32 GiB of DRAM above the
+// firmware's 128 MiB, which hold the Minion firmware, the PCIe DMA
+// lists and the service processor's scratch.
+const (
+	BareLow  = 0x8008000000
+	BareHigh = 0x8800000000
+)
+
 // IsELF says whether the kernel begins with an ELF header.  What OpenSBI
 // jumps to begins with code, so a kernel that does is not that.
 func IsELF(kernel []byte) bool {
@@ -69,6 +77,9 @@ func Flatten(img []byte) (*Bare, error) {
 	if end-base > MaxBare {
 		return nil, fmt.Errorf("etsoc1: the ELF image is %d bytes from %#x to %#x, more than %d", end-base, base, end, MaxBare)
 	}
+	if base < BareLow || end > BareHigh {
+		return nil, fmt.Errorf("etsoc1: the ELF image is at %#x to %#x, not in the card's free DRAM, %#x to %#x", base, end, uint64(BareLow), uint64(BareHigh))
+	}
 	if h.Entry < base || h.Entry >= end {
 		return nil, fmt.Errorf("etsoc1: the ELF image's entry %#x is not in %#x to %#x", h.Entry, base, end)
 	}
@@ -80,11 +91,15 @@ func Flatten(img []byte) (*Bare, error) {
 }
 
 // staging is the one file of a boot of the image, which et-maxion loads
-// and starts on all four harts.
-func (b *Bare) staging() staging {
+// and starts on the first harts, all four if harts is 0.
+func (b *Bare) staging(harts int) staging {
+	mask := 0xf
+	if harts > 0 {
+		mask = 1<<harts - 1
+	}
 	return staging{
 		names: []string{"kernel"},
 		files: map[string][]byte{"kernel": b.Image},
-		args:  fmt.Sprintf("kernel@%#x --entry %#x --harts 0xf --settle 2000", b.Base, b.Entry),
+		args:  fmt.Sprintf("kernel@%#x --entry %#x --harts %#x --settle 2000", b.Base, b.Entry, mask),
 	}
 }

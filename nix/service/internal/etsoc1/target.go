@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
 	"nixy/internal/boot"
@@ -47,6 +48,38 @@ var (
 // or the card says.
 const BootTimeout = 2 * time.Minute
 
+// Alone is the image that kernel is if it is an ELF image, booted by
+// itself, and nil if it is not.  It refuses one that the target cannot
+// boot so: one linked where 9front's kernel goes, such as 9maxion.elf,
+// which would start with no OpenSBI, and a target whose keys are for
+// 9front's device tree, which an image alone has none of.
+func (t *Target) Alone(kernel []byte) (*Bare, error) {
+	if !IsELF(kernel) {
+		return nil, nil
+	}
+	bare, err := Flatten(kernel)
+	if err != nil {
+		return nil, err
+	}
+	if bare.Base == KernelAddr {
+		return nil, fmt.Errorf("etsoc1: the ELF image is linked at %#x, where 9front's kernel goes: boot the flat 9maxion, not its .elf", KernelAddr)
+	}
+	var keys []string
+	if t.DTB != nil {
+		keys = append(keys, "dtb")
+	}
+	if t.Layout.All {
+		keys = append(keys, "all")
+	}
+	if t.Layout.BootArgs != "" {
+		keys = append(keys, "boot_args")
+	}
+	if keys != nil {
+		return nil, fmt.Errorf("etsoc1: an ELF image is booted alone, with no device tree, so %s cannot be set", strings.Join(keys, ", "))
+	}
+	return bare, nil
+}
+
 // Prepare takes the card for the job: it must be free, its console is
 // opened and what the service processor prints is logged, and the images
 // are made.  et-maxion has not run, and the cores are as they were.
@@ -54,19 +87,14 @@ func (t *Target) Prepare(ctx context.Context, job boot.Job) (b *boot.Boot, err e
 	if len(job.Kernel) == 0 {
 		return nil, errors.New("etsoc1: no kernel to boot")
 	}
-	var bare *Bare
-	if IsELF(job.Kernel) {
-		if job.BootArgs != "" {
-			return nil, errors.New("etsoc1: an ELF image is booted alone, with no command line")
-		}
-		if bare, err = Flatten(job.Kernel); err != nil {
-			return nil, err
-		}
-		// 9front's own 9maxion.elf, for gdb, would start with no OpenSBI
-		if bare.Base == KernelAddr {
-			return nil, fmt.Errorf("etsoc1: the ELF image is linked at %#x, where 9front's kernel goes: boot the flat 9maxion, not its .elf", KernelAddr)
-		}
-	} else if len(t.Firmware) == 0 {
+	if IsELF(job.Kernel) && job.BootArgs != "" {
+		return nil, errors.New("etsoc1: an ELF image is booted alone, with no command line")
+	}
+	bare, err := t.Alone(job.Kernel)
+	if err != nil {
+		return nil, err
+	}
+	if bare == nil && len(t.Firmware) == 0 {
 		return nil, errors.New("etsoc1: the target has no firmware, which a kernel that is not an ELF image needs")
 	}
 	if err := t.Free(ctx); err != nil {
@@ -79,7 +107,7 @@ func (t *Target) Prepare(ctx context.Context, job boot.Job) (b *boot.Boot, err e
 	}
 	var st staging
 	if bare != nil {
-		st = bare.staging()
+		st = bare.staging(t.Layout.Harts)
 	} else {
 		im := Images{Firmware: t.Firmware, Kernel: job.Kernel, DTB: t.DTB}
 		if im.DTB == nil {

@@ -8,7 +8,6 @@ import (
 	"nixy/internal/board"
 	"nixy/internal/boot"
 	"nixy/internal/config"
-	"nixy/internal/kernelimg"
 	"nixy/internal/power"
 	"nixy/internal/serial"
 	"nixy/internal/stage"
@@ -24,7 +23,7 @@ var uboot = Style{
 		if err != nil {
 			return nil, err
 		}
-		return &Target{BootArgs: true, Typed: true, Check: kernelimg.Validate, lab: lab,
+		return &Target{BootArgs: true, Typed: true, Check: validate, lab: lab,
 			open: func(typed bool) (boot.Runner, func(), error) { return Board(lab, typed) }}, nil
 	},
 }

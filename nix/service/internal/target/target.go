@@ -29,6 +29,7 @@ import (
 	"nixy/internal/bench"
 	"nixy/internal/boot"
 	"nixy/internal/config"
+	"nixy/internal/kernelimg"
 )
 
 // A Style is a way of booting: what it is, and how to make a machine
@@ -92,9 +93,9 @@ type Target struct {
 	Bench    func(bs []bench.Bench) []boot.Check
 
 	// Check says whether a kernel is in the format that the machine
-	// boots, before the machine is used; nil if the style has no way
-	// to tell.
-	Check func(kernel []byte) error
+	// boots, and can be booted as use says, before the machine is used;
+	// nil if the style has no way to tell.
+	Check func(kernel []byte, use Use) error
 
 	// Lock is the file that is held while one boot at a time may use
 	// the machine; empty if it needs none.
@@ -122,6 +123,18 @@ func (t *Target) Open(typed bool) (boot.Runner, func(), error) {
 	}
 	return r, closeIt, nil
 }
+
+// validate is the Check of a style that boots 9front's kernels only.
+func validate(kernel []byte, _ Use) error { return kernelimg.Validate(kernel) }
+
+// A Use is how a kernel is booted, for a target's Check.
+type Use int
+
+const (
+	Judged   Use = iota // by its console's markers
+	Attended            // at a terminal, by a person
+	Checked             // by the checks or benchmarks of a profile at its console
+)
 
 // An Info says what a target is, without opening it.
 type Info struct {

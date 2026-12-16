@@ -423,10 +423,11 @@ A kernel that begins with an ELF header is booted alone instead: it is a
 program for the Maxion's M-mode that needs no firmware, such as
 TamaGo's `kotama`, so there is no OpenSBI, tree or command line, only
 the image, at the addresses of its program headers and entered at its
-entry by all four harts (`nixy boot -target et -i kotama-maxion.bin`;
-the `.elf` it was linked to is as good).  Nothing prints bootrc's
-prompt, so without `-i` give a `pass` marker, as in `-set
-'pass=["tamago/riscv64"]'`.  `-check` and `-bench` are for 9front.
+entry by all four harts, or `-set harts=N` (`nixy boot -target et -i
+kotama-maxion.bin`; the `.elf` it was linked to is as good).  Nothing
+prints bootrc's prompt, so without `-i` give a `pass` marker, as in
+`-set 'pass=["tamago/riscv64"]'`.  `-check` and `-bench` are for 9front
+and refused, as are the keys of 9front's device tree.
 
 The QEMU side of the Maxion is `go test ./qtest -root DIR -run Maxion`.
 

@@ -2,6 +2,7 @@ package target
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -23,11 +24,11 @@ type etKeys struct {
 	TypeDelay config.Duration `json:"type_delay" doc:"pause after each byte typed at the polled console; 30ms"`
 	Busy      []string        `json:"busy" doc:"pgrep -f patterns of the host's processes that mean the card is in use; the SDK's"`
 	Guard     string          `json:"guard" doc:"sh command, run here, that must succeed before the card is used"`
-	Keep      bool            `json:"keep" doc:"leave 9front running after the boot instead of stopping the Maxion's cores"`
+	Keep      bool            `json:"keep" doc:"leave the kernel running after the boot instead of stopping the Maxion's cores"`
 	Firmware  string          `json:"firmware" doc:"OpenSBI's fw_jump.bin, for a kernel that is not an ELF image"`
 	DTB       string          `json:"dtb" doc:"the device tree to boot with, instead of the one the layout makes"`
 	All       bool            `json:"all" doc:"give 9front all of the card's DRAM, not the GiB it loads in"`
-	Harts     int             `json:"harts" doc:"how many of the four harts 9front starts"`
+	Harts     int             `json:"harts" doc:"how many of the four harts 9front starts; et-maxion starts that many for an ELF image, all if 0"`
 	BootArgs  string          `json:"boot_args" doc:"the kernel's command line, instead of the layout's"`
 	Out       string          `json:"out" doc:"directory for the logs and the device tree of the last boot; state_dir/NAME"`
 	Pass      []string        `json:"pass" doc:"patterns of a console line that passes the kernel; bootrc's prompt"`
@@ -89,6 +90,18 @@ var etStyle = Style{
 			},
 			Profiles: []string{etsoc1.ProfileBasic, etsoc1.ProfileET},
 			Bench:    etsoc1.Bench,
+			Check: func(kernel []byte, use Use) error {
+				bare, err := t.Alone(kernel)
+				switch {
+				case err != nil || bare == nil:
+					return err
+				case use == Checked:
+					return errors.New("etsoc1: an ELF image runs by itself: -check and -bench are for 9front")
+				case use == Judged && t.Pass == nil:
+					return fmt.Errorf("etsoc1: nothing tells when an ELF image has booted: give %s a pass marker, as in -set 'pass=[\"ok\"]', or take its console with -i", name)
+				}
+				return nil
+			},
 			open: func(bool) (boot.Runner, func(), error) {
 				var err error
 				if t.Firmware, t.DTB, err = images(what, p.Firmware, p.DTB); err != nil {

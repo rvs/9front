@@ -131,6 +131,14 @@ func TestFlattenRefusesWhatIsNotAnImageOfTheMaxion(t *testing.T) {
 		{"more file than memory", img(func(h, p []byte) { binary.LittleEndian.PutUint64(p[40:], 2) }), "segment at 0x800800f000 is malformed"},
 		{"wrapping address", img(func(h, p []byte) { binary.LittleEndian.PutUint64(p[24:], ^uint64(0)-1) }), "segment at 0xfffffffffffffffe is malformed"},
 		{"too big", img(func(h, p []byte) { binary.LittleEndian.PutUint64(p[40:], MaxBare+1) }), "more than"},
+		{"in the firmware's", img(func(h, p []byte) {
+			binary.LittleEndian.PutUint64(h[24:], FirmwareAddr)
+			binary.LittleEndian.PutUint64(p[24:], FirmwareAddr)
+		}), "not in the card's free DRAM"},
+		{"past the DRAM", img(func(h, p []byte) {
+			binary.LittleEndian.PutUint64(h[24:], BareHigh-2)
+			binary.LittleEndian.PutUint64(p[24:], BareHigh-2)
+		}), "not in the card's free DRAM"},
 	} {
 		if _, err := Flatten(tc.img); err == nil || !strings.HasPrefix(err.Error(), "etsoc1: ") || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: err = %v, want %q", tc.name, err, tc.want)
@@ -158,11 +166,17 @@ func TestIsELF(t *testing.T) {
 
 func TestBareStagingIsOneFileAtItsBase(t *testing.T) {
 	b := &Bare{Base: 0x800800f000, Entry: 0x80080709b0, Image: []byte("image")}
-	st := b.staging()
+	st := b.staging(0)
 	if len(st.names) != 1 || st.names[0] != "kernel" || string(st.files["kernel"]) != "image" || len(st.files) != 1 {
 		t.Errorf("files %v %v", st.names, st.files)
 	}
 	if want := "kernel@0x800800f000 --entry 0x80080709b0 --harts 0xf --settle 2000"; st.args != want {
 		t.Errorf("args %q, want %q", st.args, want)
+	}
+	if st := b.staging(1); !strings.Contains(st.args, " --harts 0x1 ") {
+		t.Errorf("one hart: %q", st.args)
+	}
+	if st := b.staging(3); !strings.Contains(st.args, " --harts 0x7 ") {
+		t.Errorf("three harts: %q", st.args)
 	}
 }

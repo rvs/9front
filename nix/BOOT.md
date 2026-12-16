@@ -159,13 +159,16 @@ A kernel that begins with an ELF header is not 9front's, which begins
 with the code that OpenSBI jumps to, but a program that runs on the
 Maxion's cores in M-mode with no firmware, such as TamaGo's `kotama`.
 It is booted alone: no OpenSBI (`firmware` is not used), no device tree
-and no command line, so `-bootargs` is refused.  nixy lays the segments
-of the ELF out at their physical addresses (an image that is laid out
-so already is its own) and runs `et-maxion boot kernel@BASE --entry
-ENTRY --harts 0xf`, so that all four harts start at the entry of the
-ELF.  Nothing prints bootrc's prompt, so a job passes by the `pass` of
+and no command line, so `-bootargs` is refused, and so are the keys of
+the tree, `dtb`, `all` and `boot_args`.  nixy lays the segments of the
+ELF out at their physical addresses (an image that is laid out so
+already is its own), which must be in the card's DRAM above the
+firmware's 128 MiB, 0x8008000000 to 0x8800000000, and runs `et-maxion
+boot kernel@BASE --entry ENTRY --harts MASK`, so that the first `harts`
+harts, all four by default, start at the entry of the ELF.  Nothing
+prints bootrc's prompt, so a boot that is judged needs the `pass` of
 the stanza or of `-set`, or the console is taken with `-i`; a `panic: `
-still fails.  `-check` and `-bench` are 9front's.  An ELF that is linked
+still fails.  `-check` and `-bench` are for 9front, and refused.  An ELF that is linked
 where 9front's kernel goes, 0x8600200000, such as its `9maxion.elf`
 (which is for gdb and kexec), is refused: boot the flat `9maxion`.  A
 card that boots both can have two stanzas, which share a `lock`, to
