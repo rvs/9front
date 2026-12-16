@@ -98,7 +98,7 @@ service and the agent use:
         "vm": {"style": "qemu", "arch": "riscv64",
                "root": "/srv/root-riscv64.tar.gz", "mem": "1G", "smp": 2},
         "et": {"style": "etsoc1", "host": "root@card-host",
-               "console": "/dev/ttyUSB3", "sp": "/dev/ttyUSB1",
+               "console": ":/dev/ttyUSB3", "sp": ":/dev/ttyUSB1",
                "firmware": "/srv/fw_jump.bin", "harts": 4},
         "bvf": {"style": "uboot", "serial": "/dev/serial/by-id/usb-FTDI-...",
                 "board_host": "nixy@board-host",
@@ -157,7 +157,8 @@ A serial port, the `uboot` board's `serial` and the card's `console`
 and `sp`, is a path on this machine or, as in scp, `HOST:PATH`: the
 port `PATH` on the ssh destination `HOST`, such as
 `root@card-host:/dev/ttyUSB3`, so that a laptop can drive a card whose
-UARTs are plugged into its host.  nixy runs `sh` there with ssh (the
+UARTs are plugged into its host; a card's `:PATH` is the port on its
+`host`.  nixy runs `sh` there with ssh (the
 `ssh` program of a card, without a terminal, with the user's ssh
 configuration), which opens the port, takes a `flock` on it if it is
 typed at, sets it raw at `baud` with `stty`, drops what it had buffered

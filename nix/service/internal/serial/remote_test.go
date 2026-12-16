@@ -29,7 +29,7 @@ func TestSplitRemote(t *testing.T) {
 		{"root@card:/dev/ttyUSB3", "root@card", "/dev/ttyUSB3", true},
 		{"card:/dev/ttyUSB1", "card", "/dev/ttyUSB1", true},
 		{"./a:b", "", "./a:b", false},
-		{":/dev/x", "", ":/dev/x", false},
+		{":/dev/x", "", "/dev/x", true},
 	} {
 		h, p, ok := SplitRemote(c.name)
 		if h != c.host || p != c.path || ok != c.ok {
@@ -91,6 +91,20 @@ func TestRemoteReadOnlyRefusesWrites(t *testing.T) {
 	readUntil(t, l, "sp says hi")
 	if _, err := l.Write([]byte("x")); err == nil {
 		t.Error("wrote to a read-only port")
+	}
+}
+
+func TestOnHost(t *testing.T) {
+	if s := OnHost(":/dev/ttyUSB3", "root@card"); s != "root@card:/dev/ttyUSB3" {
+		t.Error(s)
+	}
+	for _, n := range []string{"/dev/ttyUSB3", "other:/dev/ttyUSB3"} {
+		if s := OnHost(n, "root@card"); s != n {
+			t.Error(s)
+		}
+	}
+	if _, err := Dial(":/dev/ttyUSB3", 115200, true, "false"); err == nil || !strings.Contains(err.Error(), "no host") {
+		t.Errorf("Dial without a host: %v", err)
 	}
 }
 

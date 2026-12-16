@@ -10,14 +10,15 @@ import (
 	"nixy/internal/boot"
 	"nixy/internal/config"
 	"nixy/internal/etsoc1"
+	"nixy/internal/serial"
 )
 
 // etKeys are the keys of an etsoc1 stanza.
 type etKeys struct {
 	Host      string          `json:"host" doc:"ssh destination of the card's host; required"`
 	SSH       string          `json:"ssh" doc:"the ssh program; ssh"`
-	Console   string          `json:"console" doc:"the Maxion's UART: a path here, or HOST:PATH on HOST over ssh; required"`
-	SP        string          `json:"sp" doc:"the service processor's UART, a path or HOST:PATH, logged if given"`
+	Console   string          `json:"console" doc:"the Maxion's UART: a path here, HOST:PATH on HOST over ssh, or :PATH on host; required"`
+	SP        string          `json:"sp" doc:"the service processor's UART, as console is, logged if given"`
 	Baud      int             `json:"baud" doc:"the UARTs' rate; 115200"`
 	TypeDelay config.Duration `json:"type_delay" doc:"pause after each byte typed at the polled console; 30ms"`
 	Busy      []string        `json:"busy" doc:"pgrep -f patterns of the host's processes that mean the card is in use; the SDK's"`
@@ -62,7 +63,8 @@ var etStyle = Style{
 			p.Out = filepath.Join(cfg.StateDir, name)
 		}
 		t := &etsoc1.Target{
-			Card: etsoc1.Card{Host: p.Host, SSH: p.SSH, Console: p.Console, SP: p.SP, Baud: p.Baud,
+			Card: etsoc1.Card{Host: p.Host, SSH: p.SSH, Console: serial.OnHost(p.Console, p.Host),
+				SP: serial.OnHost(p.SP, p.Host), Baud: p.Baud,
 				TypeDelay: p.TypeDelay.D(), Busy: p.Busy, Guard: p.Guard, Timeout: p.Timeout.D(), Keep: p.Keep},
 			Out: p.Out, Linger: p.Linger.D(),
 			Layout: etsoc1.Layout{All: p.All, Harts: p.Harts, BootArgs: p.BootArgs},

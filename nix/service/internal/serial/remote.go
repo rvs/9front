@@ -22,7 +22,8 @@ type Line interface {
 // Dial opens the port name: a path, opened as Open or, if console, as
 // OpenConsole does, or HOST:PATH, the port PATH on HOST, an ssh
 // destination, reached with the ssh program (ssh if empty).  As in
-// scp, a name is HOST:PATH if it has a colon before any slash.
+// scp, a name is HOST:PATH if it has a colon before any slash; a
+// target fills in an empty HOST (OnHost).
 func Dial(name string, baud int, console bool, ssh string) (Line, error) {
 	host, path, ok := SplitRemote(name)
 	if !ok {
@@ -37,10 +38,18 @@ func Dial(name string, baud int, console bool, ssh string) (Line, error) {
 // SplitRemote splits HOST:PATH; ok is false for a path here.
 func SplitRemote(name string) (host, path string, ok bool) {
 	i := strings.IndexByte(name, ':')
-	if i <= 0 || strings.Contains(name[:i], "/") {
+	if i < 0 || strings.Contains(name[:i], "/") {
 		return "", name, false
 	}
 	return name[:i], name[i+1:], true
+}
+
+// OnHost makes :PATH the port PATH on host, and leaves other names be.
+func OnHost(name, host string) string {
+	if strings.HasPrefix(name, ":") {
+		return host + name
+	}
+	return name
 }
 
 // ReadyTimeout bounds the wait for a remote port to open.
@@ -79,6 +88,9 @@ type remote struct {
 func openRemote(host, path string, baud int, console bool, ssh string) (*remote, error) {
 	if ssh == "" {
 		ssh = "ssh"
+	}
+	if host == "" {
+		return nil, fmt.Errorf("serial: %s: no host before the colon", host+":"+path)
 	}
 	if path == "" {
 		return nil, fmt.Errorf("serial: %s:: no path", host)
