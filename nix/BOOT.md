@@ -14,6 +14,7 @@ parameters of one machine; `nixy boot` boots any target by name:
     nixy boot -target et -set firmware=fw_jump.bin -check et kernel
     nixy boot -target et -i kotama-maxion.bin    # an ELF image, alone
     nixy boot kernel                # the configuration's target
+    nixy boot -target vm 9p://fs/amd64/9pc64   # and on the root of fs
 
 ## The life of a boot
 
@@ -204,7 +205,8 @@ card, name the same file; `"lock": ""` is none.
 ## What `nixy boot` does with a target
 
     nixy boot [-target NAME] [-set key=value ...] [-bootargs line]
-              [-userland root.tar.gz] [-raw file | -i] [kernel]
+              [-userland root.tar.gz] [-ownroot] [-raw file | -i]
+              [kernel | 9p://host[:port]/path]
     nixy boot [-target NAME] -check PROFILE [...] kernel [check ...]
     nixy boot [-target NAME] [-userland root.tar.gz] -bench file.json [...] kernel [bench ...]
     nixy boot [-target NAME] -recover
@@ -236,6 +238,22 @@ if it is not (`-set smp=2 -set mem=1G -set pass='["ok"]'`).
 | `-set`      | yes          | its own keys only       | yes    | yes      |
 | `-i`        | yes          | no                      | yes    | yes      |
 | no kernel   | no           | no                      | yes    | no       |
+
+A kernel given as `9p://host[:port]/path` is read from that 9P2000
+server, port 564 if none is given, such as `nixy 9p dir` serves: the
+file `path` of the tree that the server attaches to, with no
+authentication.  The kernel then mounts that tree as its root too, by
+the command line `nobootprompt=tcp fs=ADDR auth=ADDR`, with ADDR the
+host's IPv4 address as nixy resolves it, so that it boots on the root
+it came from: a `qemu` target leaves out its own root and its
+virtio-9p device (and gives the guest 10.0.2.2, the user network's way
+to the host, for a loopback address), and a `uboot` board boots a
+terminal of glenda's on it, as the agent's userland jobs do.  A kernel
+dials port 564 only, so from another port, on a target that cannot
+reach a root on the network (`etsoc1`, a `qemu` with `no_net` or
+`cpuwait`, `agent`), with `-ownroot`, `-bootargs` or `-userland`, the
+kernel boots on the target's own root instead, which nixy says unless
+it was asked.
 
 `-bench` with `-userland` runs a script in the booted system, which
 needs a hook that only the agent's userland job installs.  On the

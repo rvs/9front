@@ -101,6 +101,12 @@ fi
 `, nonce, c.BootArgs, l, k, c.Dir, l, f, c.Dir, c.DTB, k, f), nil
 }
 
+// NetRootArgs is the command line of a kernel that mounts its root
+// from the 9P server at addr, port 564, as a terminal of glenda's.
+func NetRootArgs(addr string) string {
+	return "console=0 nobootprompt=tcp fs=" + addr + " auth=" + addr + " user=glenda service=terminal"
+}
+
 // Run boots job.Kernel and returns to Linux.  An error means the lab
 // could not run the job at all.
 func (b *Board) Run(ctx context.Context, job Job) (Report, error) {
@@ -112,8 +118,11 @@ func (b *Board) Run(ctx context.Context, job Job) (Report, error) {
 // power-cycles the board back into Linux.
 func (b *Board) Prepare(ctx context.Context, job Job) (*boot.Boot, error) {
 	c := b.Config
-	if job.BootArgs != "" {
+	switch {
+	case job.BootArgs != "":
 		c.BootArgs = job.BootArgs
+	case job.NetRoot != "":
+		c.BootArgs = NetRootArgs(job.NetRoot)
 	}
 	if job.Pass != nil {
 		c.Pass = job.Pass

@@ -76,6 +76,9 @@ type Target struct {
 	BootArgs bool // the kernel's command line
 	// Kernel says that a job may have no kernel: the machine has one.
 	Kernel bool
+	// NetRoot says that the kernel can mount its root from a 9P
+	// server on the network (boot.Job.NetRoot).
+	NetRoot bool
 
 	// Typed says that the machine's console can be typed at: given
 	// to a person, with boot.Attach.  Attended, if not empty, is why

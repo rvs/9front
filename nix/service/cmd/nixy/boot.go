@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/signal"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"nixy/internal/bench"
 	"nixy/internal/boot"
 	"nixy/internal/config"
+	"nixy/internal/ninep"
 	"nixy/internal/serial"
 	"nixy/internal/target"
 )
@@ -33,6 +35,7 @@ func runBoot(args []string) error {
 	recoverOnly := fs.Bool("recover", false, "only bring the target to rest: power-cycle the board into Linux, say")
 	userland := fs.String("userland", "", "boot on the root in `tarball`; the board's agent also runs its tests")
 	benchOut := fs.String("bench", "", "run the benchmarks named instead of the tests, all if none are, and write the results to `file`.json: at the console, or with -userland on the root")
+	ownRoot := fs.Bool("ownroot", false, "with a 9p:// kernel, boot on the target's own root, not on the tree of its server")
 	attach := fs.Bool("i", false, "give the console to the terminal, to type at, instead of judging it; ^] leaves")
 	set := map[string]string{}
 	help := false
@@ -49,7 +52,7 @@ func runBoot(args []string) error {
 		return nil
 	})
 	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "usage: nixy boot [flags] [kernel]\n       nixy boot -check profile [flags] kernel [check ...]\n       nixy boot [-userland tarball] -bench file.json [flags] kernel [bench ...]\n       nixy boot -list\n       nixy boot [-target name] -check profile -list\n       nixy boot [-target name] -set help\n")
+		fmt.Fprintf(fs.Output(), "usage: nixy boot [flags] [kernel | 9p://host[:port]/path]\n       nixy boot -check profile [flags] kernel [check ...]\n       nixy boot [-userland tarball] -bench file.json [flags] kernel [bench ...]\n       nixy boot -list\n       nixy boot [-target name] -check profile -list\n       nixy boot [-target name] -set help\n")
 		fs.PrintDefaults()
 	}
 	fs.Parse(args)
@@ -119,6 +122,15 @@ func runBoot(args []string) error {
 	case *benchOut != "" && !atConsole && !t.Script:
 		return fmt.Errorf("-bench needs a target that runs scripts: the board through an agent")
 	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	var kern []byte
+	var netRoot string
+	if fs.NArg() > 0 && !*recoverOnly {
+		if kern, netRoot, err = readKernel(ctx, fs.Arg(0), t, !*ownRoot && *bootArgs == "" && *userland == ""); err != nil {
+			return err
+		}
+	}
 	var bs []bench.Bench
 	if *benchOut != "" {
 		if bs, err = bench.Select(fs.Args()[1:]); err != nil {
@@ -137,8 +149,6 @@ func runBoot(args []string) error {
 		return err
 	}
 	defer closeTarget()
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	if *recoverOnly {
 		ok, why := b.Recover(ctx)
 		if !ok {
@@ -148,12 +158,6 @@ func runBoot(args []string) error {
 		return nil
 	}
 
-	var kern []byte
-	if fs.NArg() > 0 {
-		if kern, err = os.ReadFile(fs.Arg(0)); err != nil {
-			return err
-		}
-	}
 	if kern != nil && t.Check != nil {
 		use := target.Judged
 		switch {
@@ -175,7 +179,7 @@ func runBoot(args []string) error {
 		defer f.Close()
 		raw = f
 	}
-	j := boot.Job{Nonce: nonce(), Kernel: kern, RawLog: raw, BootArgs: *bootArgs}
+	j := boot.Job{Nonce: nonce(), Kernel: kern, RawLog: raw, BootArgs: *bootArgs, NetRoot: netRoot}
 	if *userland != "" {
 		if j.Userland, err = os.ReadFile(*userland); err != nil {
 			return err
@@ -217,6 +221,46 @@ func runBoot(args []string) error {
 		return bench.Save(os.Stdout, lines, bs, t.Name, fs.Arg(0), *benchOut)
 	}
 	return nil
+}
+
+// readKernel reads the kernel: a file, or the file that a 9p:// URL
+// names on its server.  For a URL, netRoot is the server's IPv4
+// address if the kernel is to mount the server's tree as its root,
+// which root asks: the target must be able to, and the server must be
+// on 9P's port, the only one that the kernel's tcp boot dials.
+func readKernel(ctx context.Context, name string, t *target.Target, root bool) (kern []byte, netRoot string, err error) {
+	if !ninep.IsURL(name) {
+		kern, err = os.ReadFile(name)
+		return kern, "", err
+	}
+	u, err := ninep.Parse(name)
+	if err != nil {
+		return nil, "", err
+	}
+	fctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	if kern, err = ninep.Fetch(fctx, u); err != nil {
+		return nil, "", err
+	}
+	if len(kern) == 0 {
+		return nil, "", fmt.Errorf("%s is empty", u)
+	}
+	switch {
+	case !root:
+		return kern, "", nil
+	case !t.NetRoot:
+		fmt.Fprintf(os.Stderr, "nixy: %s cannot mount a root over the network; booting %s on its own\n", t.Name, u)
+		return kern, "", nil
+	case u.Port != ninep.Port:
+		fmt.Fprintf(os.Stderr, "nixy: the kernel mounts a root from port %d only; booting %s on the root of %s\n", ninep.Port, u, t.Name)
+		return kern, "", nil
+	}
+	ips, err := net.DefaultResolver.LookupNetIP(fctx, "ip4", u.Host)
+	if err != nil || len(ips) == 0 {
+		return nil, "", fmt.Errorf("%s: no IPv4 address for the kernel to mount its root from: %v", u, err)
+	}
+	fmt.Fprintf(os.Stderr, "nixy: %s, on the root of tcp!%s!%d\n", u, ips[0].Unmap(), ninep.Port)
+	return kern, ips[0].Unmap().String(), nil
 }
 
 // console boots job on m, with the terminal as its console.

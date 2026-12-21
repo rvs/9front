@@ -117,6 +117,9 @@ is nothing to test, the lab says so in a reply.
     controller, a userland job by hand.
   - `nixy 9p dir`: the 9P file server for the board's root
     (`internal/rootfs`: plain 9P2000, one request at a time).
+  - `nixy boot 9p://host/amd64/9pc64`: boots a kernel read from a 9P
+    server (`internal/ninep`), on the server's tree as its root where
+    the target can mount one over the network (see `BOOT.md`).
   - `nixy build [-C dir] ARCH amd64.tar.gz`: builds an architecture's
     userland and kernels in an amd64 QEMU guest, as `kernel.yml` does
     (see "QEMU").

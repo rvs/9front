@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -95,10 +96,14 @@ func (t *Target) process(ctx context.Context, dir string, job boot.Job) (*Proc, 
 		b.Args = job.BootArgs
 	}
 	var err error
-	if b.Root, err = t.root(ctx, dir, job); err != nil {
+	if job.NetRoot != "" {
+		b.NetRoot = GuestAddr(job.NetRoot)
+	} else if b.Root, err = t.root(ctx, dir, job); err != nil {
 		return nil, err
 	}
 	switch {
+	case len(job.Kernel) == 0 && b.Kernel == "" && b.Root == "":
+		return nil, fmt.Errorf("qemu: a root on the network, and no kernel to boot on it")
 	case len(job.Kernel) == 0 && b.Kernel == "":
 		k, err := Kernel(b.Arch, b.CPUWait)
 		if err != nil {
@@ -120,6 +125,15 @@ func (t *Target) process(ctx context.Context, dir string, job boot.Job) (*Proc, 
 		return nil, err
 	}
 	return NewProc(ctx, argv)
+}
+
+// GuestAddr is how the guest reaches addr: the user network's gateway
+// is the host's loopback.
+func GuestAddr(addr string) string {
+	if ip := net.ParseIP(addr); ip != nil && ip.IsLoopback() {
+		return "10.0.2.2"
+	}
+	return addr
 }
 
 // root returns the directory that the job's kernel mounts.

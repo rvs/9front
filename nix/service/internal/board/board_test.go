@@ -455,6 +455,15 @@ func TestJobOverridesBootArgsMarkersAndTimeout(t *testing.T) {
 		t.Errorf("ci.scr:\n%s", script)
 	}
 
+	// a network root makes the command line, unless the job gives one
+	j.BootArgs, j.NetRoot = "", "192.0.2.7"
+	if _, err := newBoard(f, c).Run(context.Background(), j); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(script, `setenv bootargs "console=0 nobootprompt=tcp fs=192.0.2.7 auth=192.0.2.7 user=glenda service=terminal"`) {
+		t.Errorf("ci.scr with a network root:\n%s", script)
+	}
+
 	j.BootArgs = `console=0 "; reset`
 	if _, err := newBoard(f, c).Run(context.Background(), j); err == nil {
 		t.Error("unsafe job bootargs accepted")

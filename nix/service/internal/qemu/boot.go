@@ -38,6 +38,10 @@ type Boot struct {
 	// CPUWait boots a cpu server that waits for its root on the
 	// network, on the host's port 17019, instead of mounting Root.
 	CPUWait bool
+	// NetRoot, the IPv4 address of a 9P server on port 564 as the
+	// guest reaches it, is mounted as the root over tcp instead of
+	// Root.
+	NetRoot string
 	// Display is none, vga for an x86 VGA window, or kitty or
 	// kitty-uart for graphics in a kitty terminal on QEMU's standard
 	// input and output: over a virtio serial port, or over the x86
@@ -83,6 +87,8 @@ func (b Boot) Check() error {
 		return fmt.Errorf("qemu: cpuwait is available for amd64 and riscv64")
 	case b.CPUWait && b.NoNet:
 		return fmt.Errorf("qemu: cpuwait needs networking")
+	case b.NetRoot != "" && (b.NoNet || b.CPUWait):
+		return fmt.Errorf("qemu: a root on the network needs networking, and no cpuwait")
 	case b.CPUWait && kitty:
 		return fmt.Errorf("qemu: kitty needs a terminal kernel, not cpuwait")
 	case (b.KittyEmu || b.KittyScale != 0) && !kitty:
@@ -166,6 +172,8 @@ func (b Boot) Cmdline(ctx context.Context) ([]string, error) {
 	serial := b.Serial
 	switch {
 	case serial != "":
+	case kitty && b.Root == "":
+		serial = "file:" + filepath.Join(b.Dir, ".qemu.console.log")
 	case kitty:
 		serial = "file:" + filepath.Join(b.Root, ".qemu.console.log")
 	default:
@@ -216,7 +224,7 @@ func (b Boot) Cmdline(ctx context.Context) ([]string, error) {
 	args = append(args, a.board...)
 	args = append(args, cpu...)
 	args = append(args, a.bios...)
-	if !b.CPUWait {
+	if !b.CPUWait && b.NetRoot == "" {
 		args = append(args,
 			"-fsdev", "local,id=root,path="+b.Root+",security_model=none",
 			"-device", "virtio-9p-pci,fsdev=root,mount_tag=root,disable-legacy=on")
@@ -238,8 +246,11 @@ func (b Boot) Cmdline(ctx context.Context) ([]string, error) {
 // cmdline is the kernel's command line that the fields make.
 func (b Boot) cmdline(kitty bool) string {
 	s := "console=0 user=glenda service=" + b.Service + " nobootprompt=virtio9p"
-	if b.CPUWait {
+	switch {
+	case b.CPUWait:
 		s = "console=0 user=glenda service=cpu nobootprompt=cpuwait"
+	case b.NetRoot != "":
+		s = "console=0 user=glenda service=" + b.Service + " nobootprompt=tcp fs=" + b.NetRoot + " auth=" + b.NetRoot
 	}
 	s += " nvram=/dev/sdF0/data"
 	switch {

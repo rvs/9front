@@ -48,6 +48,12 @@ type Job struct {
 	// Script, if not nil, is an rc script the booted system runs
 	// instead of the lab's tests; it needs a userland.
 	Script []byte
+	// NetRoot, if not empty, is the IPv4 address of a 9P server on
+	// port 564, from where the caller is, that the kernel mounts as
+	// its root over tcp instead of the machine's own root, unless
+	// BootArgs replace the command line.  Only a machine that can
+	// reach one is given it.
+	NetRoot string
 }
 
 // Markers returns the patterns that decide a boot: the job's if it has

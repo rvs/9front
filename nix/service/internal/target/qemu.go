@@ -69,7 +69,7 @@ var qemuStyle = Style{
 		if t.Fail, err = patterns(name, "fail", p.Fail); err != nil {
 			return nil, err
 		}
-		tg := &Target{Userland: true, BootArgs: true, Typed: true, Kernel: true}
+		tg := &Target{Userland: true, BootArgs: true, Typed: true, Kernel: true, NetRoot: !p.NoNet && !p.CPUWait}
 		switch {
 		case p.Display == "kitty" || p.Display == "kitty-uart":
 			tg.Attended = "display " + p.Display + " is for a person at a kitty terminal"

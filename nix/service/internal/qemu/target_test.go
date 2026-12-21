@@ -311,3 +311,28 @@ func TestDefaultPassIsAPrompt(t *testing.T) {
 		}
 	}
 }
+
+func TestTargetMountsANetworkRootInsteadOfItsOwn(t *testing.T) {
+	// the target's root is not there: a job with a network root does
+	// not need it
+	tr := target(t, `echo "args $append"; echo "root [$root]"; `+prompt, filepath.Join(t.TempDir(), "nonesuch"))
+	for _, c := range []struct{ addr, want string }{
+		{"192.0.2.1", "args console=0 user=glenda service=terminal nobootprompt=tcp fs=192.0.2.1 auth=192.0.2.1 nvram=/dev/sdF0/data|"},
+		{"127.0.0.1", "nobootprompt=tcp fs=10.0.2.2 auth=10.0.2.2 "},
+	} {
+		r, err := boot.Run(t.Context(), tr, boot.Job{Nonce: "n", Kernel: []byte("K"), NetRoot: c.addr})
+		if err != nil || r.Verdict != console.Pass {
+			t.Fatalf("%v, %+v", err, r.Result)
+		}
+		if !strings.Contains(text(r), c.want) || !strings.Contains(text(r), "root []") {
+			t.Errorf("console lacks %q and no virtio-9p root: %s", c.want, text(r))
+		}
+	}
+	if _, err := boot.Run(t.Context(), tr, boot.Job{Nonce: "n", NetRoot: "192.0.2.1"}); err == nil || !strings.Contains(err.Error(), "no kernel") {
+		t.Errorf("no kernel: %v", err)
+	}
+	tr.Boot.NoNet = true
+	if _, err := boot.Run(t.Context(), tr, boot.Job{Nonce: "n", Kernel: []byte("K"), NetRoot: "192.0.2.1"}); err == nil || !strings.Contains(err.Error(), "needs networking") {
+		t.Errorf("no network: %v", err)
+	}
+}
