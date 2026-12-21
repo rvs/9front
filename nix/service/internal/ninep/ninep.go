@@ -24,12 +24,14 @@ const Port = 564
 // MaxFile is the size of the largest file that Fetch reads.
 const MaxFile = 1 << 30
 
-// A URL is 9p://HOST[:PORT]/PATH: the file PATH of the tree that the
-// server on HOST serves at PORT, 564 if not given.
+// A URL is 9p://HOST[:PORT]/PATH[?aname=ANAME]: the file PATH of the
+// tree that the server on HOST serves at PORT, 564 if not given, to an
+// attach with ANAME, its main tree if not given.
 type URL struct {
-	Host string
-	Port int
-	Path string // without the leading slash
+	Host  string
+	Port  int
+	Path  string // without the leading slash
+	Aname string
 }
 
 // IsURL says whether s is meant as a 9p:// URL.
@@ -46,10 +48,23 @@ func Parse(s string) (URL, error) {
 	if err != nil {
 		return URL{}, fmt.Errorf("9p: %q: %v", s, errors.Unwrap(err))
 	}
-	if u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return URL{}, fmt.Errorf("9p: %q is not 9p://host[:port]/path", s)
+	if u.Host == "" || u.User != nil || u.Fragment != "" {
+		return URL{}, fmt.Errorf("9p: %q is not 9p://host[:port]/path[?aname=name]", s)
+	}
+	q, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return URL{}, fmt.Errorf("9p: %q: %v", s, err)
 	}
 	r := URL{Host: u.Hostname(), Port: Port, Path: strings.TrimPrefix(path.Clean("/"+u.Path), "/")}
+	for k, v := range q {
+		if k != "aname" || len(v) != 1 {
+			return URL{}, fmt.Errorf("9p: %q: the query is aname=name, once", s)
+		}
+		r.Aname = v[0]
+	}
+	if !GoodAname(r.Aname) {
+		return URL{}, fmt.Errorf("9p: %q: an aname is letters, digits and ._+/:@,=- not first", s)
+	}
 	if p := u.Port(); p != "" {
 		if r.Port, err = strconv.Atoi(p); err != nil || r.Port < 1 || r.Port > 65535 {
 			return URL{}, fmt.Errorf("9p: %q: bad port", s)
@@ -59,6 +74,21 @@ func Parse(s string) (URL, error) {
 		return URL{}, fmt.Errorf("9p: %q names no file", s)
 	}
 	return r, nil
+}
+
+// GoodAname says whether a is an aname that can go on a kernel's
+// command line, and in bootrc's mount, as it is: empty, or of letters,
+// digits and ._+/:@,=-, not beginning with -.
+func GoodAname(a string) bool {
+	if strings.HasPrefix(a, "-") {
+		return false
+	}
+	for _, c := range a {
+		if !('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9' || strings.ContainsRune("._+/:@,=-", c)) {
+			return false
+		}
+	}
+	return true
 }
 
 // Addr is the server's address, for net.Dial.
@@ -71,7 +101,11 @@ func (u URL) String() string {
 	} else if strings.Contains(h, ":") {
 		h = "[" + h + "]"
 	}
-	return "9p://" + h + "/" + u.Path
+	s := "9p://" + h + "/" + u.Path
+	if u.Aname != "" {
+		s += "?aname=" + url.QueryEscape(u.Aname)
+	}
+	return s
 }
 
 const (
@@ -104,7 +138,7 @@ func Fetch(ctx context.Context, u URL) ([]byte, error) {
 	}
 	stop := context.AfterFunc(ctx, func() { nc.SetDeadline(time.Unix(1, 0)) })
 	defer stop()
-	b, err := (&client{rw: nc}).fetch(u.Path)
+	b, err := (&client{rw: nc}).fetch(u.Aname, u.Path)
 	if err != nil {
 		if ctx.Err() != nil {
 			err = ctx.Err()
@@ -119,8 +153,8 @@ type client struct {
 	msize uint32
 }
 
-// fetch attaches as the user, walks to name and reads it all.
-func (c *client) fetch(name string) ([]byte, error) {
+// fetch attaches to aname as the user, walks to name and reads it all.
+func (c *client) fetch(aname, name string) ([]byte, error) {
 	r, err := c.rpc(tversion, notag, p32(nil, msize), "9P2000")
 	if err != nil {
 		return nil, err
@@ -132,7 +166,7 @@ func (c *client) fetch(name string) ([]byte, error) {
 	if v := string(r[6:]); !strings.HasPrefix(v, "9P2000") || c.msize <= ioHdr {
 		return nil, fmt.Errorf("the server speaks %q with msize %d", v, c.msize)
 	}
-	if _, err := c.rpc(tattach, 1, p32(p32(nil, 0), nofid), user(), ""); err != nil {
+	if _, err := c.rpc(tattach, 1, p32(p32(nil, 0), nofid), user(), aname); err != nil {
 		return nil, err
 	}
 	elems := strings.Split(name, "/")

@@ -456,11 +456,11 @@ func TestJobOverridesBootArgsMarkersAndTimeout(t *testing.T) {
 	}
 
 	// a network root makes the command line, unless the job gives one
-	j.BootArgs, j.NetRoot = "", "192.0.2.7"
+	j.BootArgs, j.NetRoot, j.RootSpec = "", "192.0.2.7", "other"
 	if _, err := newBoard(f, c).Run(context.Background(), j); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(script, `setenv bootargs "console=0 nobootprompt=tcp fs=192.0.2.7 auth=192.0.2.7 user=glenda service=terminal"`) {
+	if !strings.Contains(script, `setenv bootargs "console=0 nobootprompt=tcp fs=192.0.2.7 auth=192.0.2.7 user=glenda service=terminal rootspec=other"`) {
 		t.Errorf("ci.scr with a network root:\n%s", script)
 	}
 

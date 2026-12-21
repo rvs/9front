@@ -97,7 +97,7 @@ func (t *Target) process(ctx context.Context, dir string, job boot.Job) (*Proc, 
 	}
 	var err error
 	if job.NetRoot != "" {
-		b.NetRoot = GuestAddr(job.NetRoot)
+		b.NetRoot, b.RootSpec = GuestAddr(job.NetRoot), job.RootSpec
 	} else if b.Root, err = t.root(ctx, dir, job); err != nil {
 		return nil, err
 	}

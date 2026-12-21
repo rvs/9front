@@ -54,6 +54,8 @@ type Job struct {
 	// BootArgs replace the command line.  Only a machine that can
 	// reach one is given it.
 	NetRoot string
+	// RootSpec is the aname of NetRoot's tree, its main one if empty.
+	RootSpec string
 }
 
 // Markers returns the patterns that decide a boot: the job's if it has

@@ -206,7 +206,7 @@ card, name the same file; `"lock": ""` is none.
 
     nixy boot [-target NAME] [-set key=value ...] [-bootargs line]
               [-userland root.tar.gz] [-ownroot] [-raw file | -i]
-              [kernel | 9p://host[:port]/path]
+              [kernel | 9p://host[:port]/path[?aname=name]]
     nixy boot [-target NAME] -check PROFILE [...] kernel [check ...]
     nixy boot [-target NAME] [-userland root.tar.gz] -bench file.json [...] kernel [bench ...]
     nixy boot [-target NAME] -recover
@@ -242,9 +242,11 @@ if it is not (`-set smp=2 -set mem=1G -set pass='["ok"]'`).
 A kernel given as `9p://host[:port]/path` is read from that 9P2000
 server, port 564 if none is given, such as `nixy 9p dir` serves: the
 file `path` of the tree that the server attaches to, with no
-authentication.  The kernel then mounts that tree as its root too, by
-the command line `nobootprompt=tcp fs=ADDR auth=ADDR`, with ADDR the
-host's IPv4 address as nixy resolves it, so that it boots on the root
+authentication, the tree `aname` if given (`?aname=other`, of letters,
+digits and `._+/:@,=-`, which `nixy 9p` ignores) or else its main one.
+The kernel then mounts that tree as its root too, by the command line
+`nobootprompt=tcp fs=ADDR auth=ADDR`, and `rootspec=name` for an
+aname, with ADDR the host's IPv4 address as nixy resolves it, so that it boots on the root
 it came from: a `qemu` target leaves out its own root and its
 virtio-9p device (and gives the guest 10.0.2.2, the user network's way
 to the host, for a loopback address), and a `uboot` board boots a

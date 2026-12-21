@@ -42,6 +42,8 @@ type Boot struct {
 	// guest reaches it, is mounted as the root over tcp instead of
 	// Root.
 	NetRoot string
+	// RootSpec is the aname of NetRoot's tree, the main one if empty.
+	RootSpec string
 	// Display is none, vga for an x86 VGA window, or kitty or
 	// kitty-uart for graphics in a kitty terminal on QEMU's standard
 	// input and output: over a virtio serial port, or over the x86
@@ -251,6 +253,9 @@ func (b Boot) cmdline(kitty bool) string {
 		s = "console=0 user=glenda service=cpu nobootprompt=cpuwait"
 	case b.NetRoot != "":
 		s = "console=0 user=glenda service=" + b.Service + " nobootprompt=tcp fs=" + b.NetRoot + " auth=" + b.NetRoot
+		if b.RootSpec != "" {
+			s += " rootspec=" + b.RootSpec
+		}
 	}
 	s += " nvram=/dev/sdF0/data"
 	switch {

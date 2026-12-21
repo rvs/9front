@@ -316,11 +316,12 @@ func TestTargetMountsANetworkRootInsteadOfItsOwn(t *testing.T) {
 	// the target's root is not there: a job with a network root does
 	// not need it
 	tr := target(t, `echo "args $append"; echo "root [$root]"; `+prompt, filepath.Join(t.TempDir(), "nonesuch"))
-	for _, c := range []struct{ addr, want string }{
-		{"192.0.2.1", "args console=0 user=glenda service=terminal nobootprompt=tcp fs=192.0.2.1 auth=192.0.2.1 nvram=/dev/sdF0/data|"},
-		{"127.0.0.1", "nobootprompt=tcp fs=10.0.2.2 auth=10.0.2.2 "},
+	for _, c := range []struct{ addr, spec, want string }{
+		{"192.0.2.1", "", "args console=0 user=glenda service=terminal nobootprompt=tcp fs=192.0.2.1 auth=192.0.2.1 nvram=/dev/sdF0/data|"},
+		{"127.0.0.1", "", "nobootprompt=tcp fs=10.0.2.2 auth=10.0.2.2 "},
+		{"192.0.2.1", "other", "auth=192.0.2.1 rootspec=other nvram="},
 	} {
-		r, err := boot.Run(t.Context(), tr, boot.Job{Nonce: "n", Kernel: []byte("K"), NetRoot: c.addr})
+		r, err := boot.Run(t.Context(), tr, boot.Job{Nonce: "n", Kernel: []byte("K"), NetRoot: c.addr, RootSpec: c.spec})
 		if err != nil || r.Verdict != console.Pass {
 			t.Fatalf("%v, %+v", err, r.Result)
 		}

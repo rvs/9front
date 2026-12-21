@@ -125,7 +125,7 @@ func runBoot(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	var kern []byte
-	var netRoot string
+	var netRoot *ninep.URL
 	if fs.NArg() > 0 && !*recoverOnly {
 		if kern, netRoot, err = readKernel(ctx, fs.Arg(0), t, !*ownRoot && *bootArgs == "" && *userland == ""); err != nil {
 			return err
@@ -179,7 +179,10 @@ func runBoot(args []string) error {
 		defer f.Close()
 		raw = f
 	}
-	j := boot.Job{Nonce: nonce(), Kernel: kern, RawLog: raw, BootArgs: *bootArgs, NetRoot: netRoot}
+	j := boot.Job{Nonce: nonce(), Kernel: kern, RawLog: raw, BootArgs: *bootArgs}
+	if netRoot != nil {
+		j.NetRoot, j.RootSpec = netRoot.Host, netRoot.Aname
+	}
 	if *userland != "" {
 		if j.Userland, err = os.ReadFile(*userland); err != nil {
 			return err
@@ -224,46 +227,52 @@ func runBoot(args []string) error {
 }
 
 // readKernel reads the kernel: a file, or the file that a 9p:// URL
-// names on its server.  For a URL, netRoot is the server's IPv4
-// address if the kernel is to mount the server's tree as its root,
-// which root asks: the target must be able to, and the server must be
-// on 9P's port, the only one that the kernel's tcp boot dials.
-func readKernel(ctx context.Context, name string, t *target.Target, root bool) (kern []byte, netRoot string, err error) {
+// names on its server.  For a URL, netRoot is the tree, with the
+// server's IPv4 address as its host, if the kernel is to mount it as
+// its root, which root asks: the target must be able to, and the
+// server must be on 9P's port, the only one that the kernel's tcp boot
+// dials.
+func readKernel(ctx context.Context, name string, t *target.Target, root bool) (kern []byte, netRoot *ninep.URL, err error) {
 	if !ninep.IsURL(name) {
 		kern, err = os.ReadFile(name)
 		if scheme, _, ok := strings.Cut(name, "://"); ok && err != nil && !strings.Contains(scheme, "/") {
 			err = fmt.Errorf("%w: a kernel is a file or 9p://host[:port]/path, not %s://", err, scheme)
 		}
-		return kern, "", err
+		return kern, nil, err
 	}
 	u, err := ninep.Parse(name)
 	if err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
 	fctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	if kern, err = ninep.Fetch(fctx, u); err != nil {
-		return nil, "", err
+		return nil, nil, err
 	}
 	if len(kern) == 0 {
-		return nil, "", fmt.Errorf("%s is empty", u)
+		return nil, nil, fmt.Errorf("%s is empty", u)
 	}
 	switch {
 	case !root:
-		return kern, "", nil
+		return kern, nil, nil
 	case !t.NetRoot:
 		fmt.Fprintf(os.Stderr, "nixy: %s cannot mount a root over the network; booting %s on its own\n", t.Name, u)
-		return kern, "", nil
+		return kern, nil, nil
 	case u.Port != ninep.Port:
 		fmt.Fprintf(os.Stderr, "nixy: the kernel mounts a root from port %d only; booting %s on the root of %s\n", ninep.Port, u, t.Name)
-		return kern, "", nil
+		return kern, nil, nil
 	}
 	ips, err := net.DefaultResolver.LookupNetIP(fctx, "ip4", u.Host)
 	if err != nil || len(ips) == 0 {
-		return nil, "", fmt.Errorf("%s: no IPv4 address for the kernel to mount its root from: %v", u, err)
+		return nil, nil, fmt.Errorf("%s: no IPv4 address for the kernel to mount its root from: %v", u, err)
 	}
-	fmt.Fprintf(os.Stderr, "nixy: %s, on the root of tcp!%s!%d\n", u, ips[0].Unmap(), ninep.Port)
-	return kern, ips[0].Unmap().String(), nil
+	u.Host = ips[0].Unmap().String()
+	spec := ""
+	if u.Aname != "" {
+		spec = " " + u.Aname
+	}
+	fmt.Fprintf(os.Stderr, "nixy: booting %s on the root of tcp!%s!%d%s\n", name, u.Host, ninep.Port, spec)
+	return kern, &u, nil
 }
 
 // console boots job on m, with the terminal as its console.

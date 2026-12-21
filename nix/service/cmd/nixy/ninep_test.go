@@ -41,7 +41,7 @@ func TestReadKernelFromA9PServer(t *testing.T) {
 	}{{vm, true}, {vm, false}, {et, true}} {
 		k, addr, err := readKernel(t.Context(), url, tc.t, tc.root)
 		// not on port 564, so never a network root
-		if err != nil || string(k) != "KERNEL" || addr != "" {
+		if err != nil || string(k) != "KERNEL" || addr != nil {
 			t.Errorf("%s %v: %q %q %v", tc.t.Name, tc.root, k, addr, err)
 		}
 	}
@@ -56,7 +56,7 @@ func TestReadKernelFromA9PServer(t *testing.T) {
 		}
 	}
 	// a file is a file
-	if k, addr, err := readKernel(t.Context(), filepath.Join(dir, "amd64", "9pc64"), vm, true); err != nil || string(k) != "KERNEL" || addr != "" {
+	if k, addr, err := readKernel(t.Context(), filepath.Join(dir, "amd64", "9pc64"), vm, true); err != nil || string(k) != "KERNEL" || addr != nil {
 		t.Errorf("file: %q %q %v", k, addr, err)
 	}
 }

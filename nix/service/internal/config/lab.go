@@ -116,7 +116,7 @@ func ParseLab(name string, params map[string]json.RawMessage) (*Lab, error) {
 // UserlandArgs is the command line that boots a kernel on the root
 // that addr serves, as the board's user.
 func UserlandArgs(addr string) string {
-	return board.NetRootArgs(addr)
+	return board.NetRootArgs(addr, "")
 }
 
 // LabKeys are the keys of a board that a stanza describes, with their

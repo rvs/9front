@@ -3,6 +3,8 @@ package ninep
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -41,11 +43,19 @@ func TestParse(t *testing.T) {
 		want URL
 		err  string
 	}{
-		{s: "9p://fs/amd64/9pc64", want: URL{"fs", 564, "amd64/9pc64"}},
-		{s: "9p://10.0.0.1:1564/riscv64/9rva23", want: URL{"10.0.0.1", 1564, "riscv64/9rva23"}},
-		{s: "9p://[::1]/k", want: URL{"::1", 564, "k"}},
-		{s: "9p://fs//a/../b/./k", want: URL{"fs", 564, "b/k"}},
-		{s: "9p://fs/../../etc/k", want: URL{"fs", 564, "etc/k"}},
+		{s: "9p://fs/amd64/9pc64", want: URL{"fs", 564, "amd64/9pc64", ""}},
+		{s: "9p://10.0.0.1:1564/riscv64/9rva23", want: URL{"10.0.0.1", 1564, "riscv64/9rva23", ""}},
+		{s: "9p://[::1]/k", want: URL{"::1", 564, "k", ""}},
+		{s: "9p://fs//a/../b/./k", want: URL{"fs", 564, "b/k", ""}},
+		{s: "9p://fs/../../etc/k", want: URL{"fs", 564, "etc/k", ""}},
+		{s: "9p://fs/k?aname=other", want: URL{"fs", 564, "k", "other"}},
+		{s: "9p://fs/k?aname=a%2Fb", want: URL{"fs", 564, "k", "a/b"}},
+		{s: "9p://fs/k?aname=", want: URL{"fs", 564, "k", ""}},
+		{s: "9p://fs/k?aname=a+b", err: "an aname is"},
+		{s: "9p://fs/k?aname=-r", err: "an aname is"},
+		{s: "9p://fs/k?aname=a%22", err: "an aname is"},
+		{s: "9p://fs/k?aname=a&aname=b", err: "once"},
+		{s: "9p://fs/k?spec=a", err: "once"},
 		{s: "9p://fs/", err: "names no file"},
 		{s: "9p:///k", err: "not 9p://"},
 		{s: "9p://u@fs/k", err: "not 9p://"},
@@ -65,10 +75,13 @@ func TestParse(t *testing.T) {
 			t.Errorf("%s: %+v, want %+v", tc.s, u, tc.want)
 		}
 	}
-	if s := (URL{"fs", 564, "a/k"}).String(); s != "9p://fs/a/k" {
+	if s := (URL{"fs", 564, "a/k", ""}).String(); s != "9p://fs/a/k" {
 		t.Error(s)
 	}
-	if s := (URL{"::1", 1564, "k"}).String(); s != "9p://[::1]:1564/k" {
+	if s := (URL{"::1", 1564, "k", ""}).String(); s != "9p://[::1]:1564/k" {
+		t.Error(s)
+	}
+	if s := (URL{"fs", 564, "k", "a/b"}).String(); s != "9p://fs/k?aname=a%2Fb" {
 		t.Error(s)
 	}
 }
@@ -118,7 +131,7 @@ func TestFetchGivesUp(t *testing.T) {
 	}()
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
-	u := URL{"127.0.0.1", l.Addr().(*net.TCPAddr).Port, "k"}
+	u := URL{"127.0.0.1", l.Addr().(*net.TCPAddr).Port, "k", ""}
 	t0 := time.Now()
 	if _, err := Fetch(ctx, u); err == nil || time.Since(t0) > 2*time.Second {
 		t.Errorf("err = %v after %v", err, time.Since(t0))
@@ -127,7 +140,37 @@ func TestFetchGivesUp(t *testing.T) {
 	l2, _ := net.Listen("tcp", "127.0.0.1:0")
 	port := l2.Addr().(*net.TCPAddr).Port
 	l2.Close()
-	if _, err := Fetch(t.Context(), URL{"127.0.0.1", port, "k"}); err == nil || !strings.Contains(err.Error(), strconv.Itoa(port)) {
+	if _, err := Fetch(t.Context(), URL{"127.0.0.1", port, "k", ""}); err == nil || !strings.Contains(err.Error(), strconv.Itoa(port)) {
 		t.Errorf("no server: %v", err)
+	}
+}
+
+func TestFetchAttachesToTheAname(t *testing.T) {
+	cl, sv := net.Pipe()
+	defer cl.Close()
+	go func() {
+		defer sv.Close()
+		read := func() []byte {
+			var n [4]byte
+			io.ReadFull(sv, n[:])
+			m := make([]byte, binary.LittleEndian.Uint32(n[:])-4)
+			io.ReadFull(sv, m)
+			return m
+		}
+		reply := func(typ uint8, tag uint16, body []byte) {
+			m := append(binary.LittleEndian.AppendUint16(append(make([]byte, 4), typ), tag), body...)
+			binary.LittleEndian.PutUint32(m, uint32(len(m)))
+			sv.Write(m)
+		}
+		read()
+		reply(tversion+1, notag, append(p16(p32(nil, 8192), 6), "9P2000"...))
+		// Tattach: tag, fid, afid, uname, aname; the error names the aname
+		m := read()[1+2+4+4:]
+		m = m[2+binary.LittleEndian.Uint16(m):]
+		reply(rerror, 1, m)
+	}()
+	_, err := (&client{rw: cl}).fetch("other/tree", "k")
+	if err == nil || !strings.Contains(err.Error(), "other/tree") {
+		t.Errorf("attached to %v", err)
 	}
 }
