@@ -231,6 +231,9 @@ func runBoot(args []string) error {
 func readKernel(ctx context.Context, name string, t *target.Target, root bool) (kern []byte, netRoot string, err error) {
 	if !ninep.IsURL(name) {
 		kern, err = os.ReadFile(name)
+		if scheme, _, ok := strings.Cut(name, "://"); ok && err != nil && !strings.Contains(scheme, "/") {
+			err = fmt.Errorf("%w: a kernel is a file or 9p://host[:port]/path, not %s://", err, scheme)
+		}
 		return kern, "", err
 	}
 	u, err := ninep.Parse(name)

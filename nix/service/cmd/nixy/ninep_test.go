@@ -48,7 +48,8 @@ func TestReadKernelFromA9PServer(t *testing.T) {
 	for name, want := range map[string]string{
 		strings.Replace(url, "9pc64", "nonesuch", 1):    "not exist",
 		strings.Replace(url, "amd64/9pc64", "empty", 1): "is empty",
-		"9p://127.0.0.1": "names no file",
+		"9p://127.0.0.1":                      "names no file",
+		"9front://127.0.0.1:1564/amd64/9pc64": "not 9front://",
 	} {
 		if _, _, err := readKernel(t.Context(), name, vm, true); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: err = %v, want %q", name, err, want)
